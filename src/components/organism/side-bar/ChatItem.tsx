@@ -168,9 +168,17 @@ function ChatItem({ chat, pinned }: Props) {
   const accent = "#A78BFA";
   const hoverBg = mode === "light" ? "#efeafd" : "rgba(255,255,255,0.04)";
 
-  const nameColor = "#F3F1FA";
-  const lastMsgColor = isActive ? "#D7D1EF" : "#8B85A0";
-  const timeColor = isActive ? "#D7D1EF" : "#7C7690";
+  const nameColor = mode === "light" && !isActive ? "#1f2937" : "#F3F1FA";
+  const lastMsgColor = isActive
+    ? "#D7D1EF"
+    : mode === "light"
+      ? "#64748b"
+      : "#8B85A0";
+  const timeColor = isActive
+    ? "#D7D1EF"
+    : mode === "light"
+      ? "#64748b"
+      : "#7C7690";
   const pinColor = isActive ? "#ffffff" : accent;
   const draftColor = isActive ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
 

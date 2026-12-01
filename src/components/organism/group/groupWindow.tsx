@@ -12,6 +12,7 @@ import {
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { useGroupStore } from "@/store/group-store";
+import { useThemeStore } from "@/store/theme-store";
 import {
   subscribeToGroupMessages,
   loadOlderGroupMessages,
@@ -155,6 +156,22 @@ const GroupPollRow = memo(function GroupPollRow({
 }: GroupPollRowProps) {
   const poll = m.poll;
   const votes = m.pollVotes ?? EMPTY_VOTES;
+  const handleVote = useCallback(
+    (optionId: string) => {
+      if (!poll) return;
+      return votePoll(
+        doc(db, "groups", groupId, "messages", m.id),
+        myUid,
+        optionId,
+        poll,
+        votes
+      );
+    },
+    [groupId, m.id, myUid, poll, votes]
+  );
+
+  if (!poll) return null;
+
   return (
     <div className={isFirstInGroup ? "pt-2.5" : "pt-0.5"}>
       <div
@@ -173,15 +190,7 @@ const GroupPollRow = memo(function GroupPollRow({
             poll={poll}
             votes={votes}
             myUid={myUid}
-            onVote={(optionId) =>
-              votePoll(
-                doc(db, "groups", groupId, "messages", m.id),
-                myUid,
-                optionId,
-                poll,
-                votes
-              )
-            }
+            onVote={handleVote}
           />
           <button
             onClick={() => onReply(m)}
@@ -301,6 +310,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     (s) => s.groups.find((g) => g.id === s.activeGroupId) ?? null
   );
   const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible);
+  const isLightTheme = useThemeStore((s) => s.mode === "light");
 
   const memberIdSet = useMemo<Set<string>>(() => {
     const members: any = group?.members;
@@ -343,6 +353,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [isLeavingGroup, setIsLeavingGroup] = useState(false);
 
   const { store, selectionMode } = useMessageSelection();
 
@@ -352,6 +363,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
+  const lastFocusedElementRef = useRef<HTMLElement | null>(null);
   const isNearBottom = useRef(true);
   const myUidRef = useRef<string | null>(null);
   const confirmedMessageIdsRef = useRef<Set<string>>(new Set());
@@ -722,11 +736,35 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
   useEffect(() => {
     if (!lightboxUrl) return;
+    lightboxCloseRef.current?.focus();
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxUrl(null);
+      if (e.key === "Escape") {
+        setLightboxUrl(null);
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const focusable = lightboxRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), video[controls]'
+      );
+      if (!focusable?.length) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      lastFocusedElementRef.current?.focus();
+      lastFocusedElementRef.current = null;
+    };
   }, [lightboxUrl]);
 
   useEffect(() => {
@@ -965,7 +1003,10 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     setTimeout(() => target.classList.remove("highlight-flash"), 1500);
   }, []);
 
-  const openLightbox = useCallback((url: string) => setLightboxUrl(url), []);
+  const openLightbox = useCallback((url: string) => {
+    lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
+    setLightboxUrl(url);
+  }, []);
   const cancelEdit = useCallback(() => setEditingId(null), []);
 
   const submitEdit = useCallback(
@@ -1043,15 +1084,18 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }
 
   async function confirmLeaveOrDelete() {
-    if (!groupId || !myUid || !group) return;
+    if (!groupId || !myUid || !group || isLeavingGroup) return;
+    setIsLeavingGroup(true);
     try {
       if (group.ownerId === myUid) await deleteGroup(groupId);
       else await leaveGroup(groupId, myUid);
       setActiveGroup(null);
     } catch (err) {
       console.error("Leave or delete group failed:", err);
+    } finally {
+      setIsLeavingGroup(false);
+      setLeaveConfirm(false);
     }
-    setLeaveConfirm(false);
   }
 
   async function handleWallpaperChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1371,6 +1415,10 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
       {lightboxUrl && (
         <div
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Media viewer"
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90"
           onClick={() => setLightboxUrl(null)}
         >
@@ -1387,8 +1435,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
               <Download size={16} />
             </a>
             <button
+              ref={lightboxCloseRef}
               onClick={() => setLightboxUrl(null)}
-              aria-label="Close"
+              aria-label="Close media viewer"
               className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
               <X size={16} />
@@ -1491,7 +1540,17 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
           </div>
         )}
 
-        <div className="flex-none flex flex-col border-b border-white/[0.06] bg-[#0d0b17]/90 relative z-20">
+        <div
+          className="flex-none flex flex-col border-b border-white/[0.06] relative z-20"
+          style={{
+            background: isLightTheme
+              ? "rgba(255, 255, 255, 0.88)"
+              : "rgba(13, 11, 23, 0.90)",
+            borderColor: isLightTheme
+              ? "rgba(15, 23, 42, 0.10)"
+              : "rgba(255, 255, 255, 0.06)",
+          }}
+        >
           {selectionMode ? (
             <SelectionBar
               store={store}
@@ -1514,8 +1573,10 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
             />
           ) : (
             <div className="h-14 flex items-center justify-between px-5">
-              <div
-                className="flex items-center gap-2.5 cursor-pointer"
+              <button
+                type="button"
+                aria-label={`Open ${group.name || "group"} info`}
+                className="flex items-center gap-2.5 rounded-lg text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a893ff]"
                 onClick={() => setShowGroupInfo(true)}
               >
                 <div className="w-8 h-8 rounded-full bg-[#1e2a3a] flex items-center justify-center shrink-0 overflow-hidden">
@@ -1532,10 +1593,13 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
                   )}
                 </div>
                 <div className="flex flex-col items-start leading-tight">
-                  <span className="text-sm font-semibold text-white/80">
+                  <span
+                    className="text-sm font-semibold text-white/80"
+                    style={{ color: isLightTheme ? "#1f2937" : undefined }}
+                  >
                     {group.name}
                   </span>
-                  <span className="text-[11px] leading-tight">
+                  <span className="text-[11px] leading-tight" aria-live="polite">
                     {typingUsers.length > 0 ? (
                       <span className="flex items-center gap-1 text-[#a893ff]">
                         {typingLabel}
@@ -1546,14 +1610,17 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
                         </span>
                       </span>
                     ) : (
-                      <span className="text-zinc-500">
+                      <span
+                        className="text-zinc-500"
+                        style={{ color: isLightTheme ? "#64748b" : undefined }}
+                      >
                         {group.memberCount} member
                         {group.memberCount === 1 ? "" : "s"}
                       </span>
                     )}
                   </span>
                 </div>
-              </div>
+              </button>
 
               <div className="flex items-center gap-1">
                 <button
@@ -1561,6 +1628,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
                   aria-label="Search messages"
                   title="Search messages"
                   className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  style={{ color: isLightTheme ? "#64748b" : undefined }}
                 >
                   <Search size={16} />
                 </button>
@@ -1568,12 +1636,15 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
                   <button
                     onClick={() => setMenuOpen((v) => !v)}
                     aria-label="Group menu"
+                    aria-controls="group-actions"
+                    aria-expanded={menuOpen}
                     className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    style={{ color: isLightTheme ? "#64748b" : undefined }}
                   >
                     <MoreVertical size={16} />
                   </button>
                   {menuOpen && (
-                    <div className="msg-ctx-menu absolute right-0 top-10 w-48 rounded-xl bg-[#0d0b17] border border-white/[0.08] shadow-xl shadow-black/40 overflow-hidden z-50">
+                    <div id="group-actions" role="group" aria-label="Group actions" className="msg-ctx-menu absolute right-0 top-10 w-48 rounded-xl bg-[#0d0b17] border border-white/[0.08] shadow-xl shadow-black/40 overflow-hidden z-50">
                       <button
                         className="ctx-item text-zinc-300"
                         onClick={handleOpenSearch}
@@ -1650,7 +1721,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         >
           <div ref={topSentinelRef} className="h-px" aria-hidden />
           {isLoadingOlder && (
-            <div className="py-2 text-center text-xs text-zinc-500">
+            <div role="status" className="py-2 text-center text-xs text-zinc-500">
               Loading older messages…
             </div>
           )}

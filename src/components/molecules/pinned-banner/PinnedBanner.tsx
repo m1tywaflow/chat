@@ -3,6 +3,7 @@
 import { Pin, List, X } from "lucide-react";
 import type { PinnedBannerState } from "@/hooks/usePinnedBanner";
 import PinText from "./PinText";
+import { useThemeStore } from "@/store/theme-store";
 
 export interface PinnedBannerItem {
     id: string;
@@ -24,6 +25,7 @@ export default function PinnedBanner({
     canUnpin = true,
     onUnpin,
 }: PinnedBannerProps) {
+    const isLightTheme = useThemeStore((state) => state.mode === "light");
     const {
         pins,
         current,
@@ -43,9 +45,17 @@ export default function PinnedBanner({
         <div
             className={
                 overlay
-                    ? "absolute left-0 right-0 top-full z-30 border-b border-white/[0.06] bg-[#0d0b17]/90 backdrop-blur-md"
-                    : "relative z-20 flex-none border-b border-white/[0.06] bg-[#0d0b17]/90 backdrop-blur-md"
+                    ? "absolute left-0 right-0 top-full z-30 border-b backdrop-blur-md"
+                    : "relative z-20 flex-none border-b backdrop-blur-md"
             }
+            style={{
+                background: isLightTheme
+                    ? "rgba(255, 255, 255, 0.92)"
+                    : "rgba(13, 11, 23, 0.90)",
+                borderColor: isLightTheme
+                    ? "rgba(15, 23, 42, 0.10)"
+                    : "rgba(255, 255, 255, 0.06)",
+            }}
         >
             <div
                 onClick={handleBannerClick}
@@ -74,7 +84,10 @@ export default function PinnedBanner({
                             ? `Pinned ${noun} #${currentIndex + 1}`
                             : `Pinned ${noun}`}
                     </div>
-                    <div className="text-xs text-zinc-400 truncate">
+                    <div
+                        className="text-xs text-zinc-400 truncate"
+                        style={{ color: isLightTheme ? "#475569" : undefined }}
+                    >
                         <PinText text={current.text} />
                     </div>
                 </div>

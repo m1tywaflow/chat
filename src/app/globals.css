@@ -24,6 +24,7 @@ body {
   --color-text: #ffffff;
   --color-msg-bg: #111827;
   --color-chat-bg: #0b0f14;
+  --color-sidebar-bg: #0c0916;
 }
 .scrollbar-purple {
   scrollbar-width: thin;

@@ -45,6 +45,7 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { useChannelStore } from "@/store/channel-store";
+import { useThemeStore } from "@/store/theme-store";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
 import { isCustomEmojiUrl, CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { votePoll } from "@/lib/polls";
@@ -491,6 +492,15 @@ export default function ChannelWindow({
 }) {
   const openPostComments = useChannelStore((s) => s.openPostComments);
   const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible);
+  const isLightTheme = useThemeStore((s) => s.mode === "light");
+  const channelHeaderStyle = {
+    background: isLightTheme
+      ? "rgba(255, 255, 255, 0.92)"
+      : "rgba(13, 11, 23, 0.90)",
+    borderColor: isLightTheme
+      ? "rgba(15, 23, 42, 0.10)"
+      : "rgba(255, 255, 255, 0.06)",
+  };
 
   const [channel, setChannel] = useState<Channel | null>(null);
   const [posts, setPosts] = useState<ChannelPost[]>([]);
@@ -1119,7 +1129,10 @@ export default function ChannelWindow({
         className="relative flex flex-col w-full h-full overflow-hidden"
         style={{ background: "var(--color-chat-bg)" }}
       >
-        <div className="flex-none flex items-center gap-3 h-14 px-5 border-b border-white/[0.06] bg-[#0d0b17]/90">
+        <div
+          className="flex-none flex items-center gap-3 h-14 px-5 border-b"
+          style={channelHeaderStyle}
+        >
           <div className="w-9 h-9 rounded-full bg-white/[0.06] animate-pulse" />
           <div className="flex flex-col gap-1.5">
             <div className="h-3 w-28 rounded bg-white/[0.06] animate-pulse" />
@@ -1147,7 +1160,10 @@ export default function ChannelWindow({
       </div>
 
       {selectionMode ? (
-        <div className="relative z-30 flex-none flex flex-col border-b border-white/[0.06] bg-[#0d0b17]/90">
+        <div
+          className="relative z-30 flex-none flex flex-col border-b"
+          style={channelHeaderStyle}
+        >
           <SelectionBar
             store={store}
             total={selectableIds.length}
@@ -1157,7 +1173,10 @@ export default function ChannelWindow({
           />
         </div>
       ) : searchOpen ? (
-        <div className="relative z-30 flex-none flex flex-col border-b border-white/[0.06] bg-[#0d0b17]/90">
+        <div
+          className="relative z-30 flex-none flex flex-col border-b"
+          style={channelHeaderStyle}
+        >
           <GroupSearchBar
             query={searchQuery}
             onQueryChange={setSearchQuery}
@@ -1171,7 +1190,10 @@ export default function ChannelWindow({
           />
         </div>
       ) : (
-        <div className="relative z-30 flex-none flex items-center justify-between h-14 px-5 border-b border-white/[0.06] bg-[#0d0b17]/90">
+        <div
+          className="relative z-30 flex-none flex items-center justify-between h-14 px-5 border-b"
+          style={channelHeaderStyle}
+        >
           <div
             onClick={() => setInfoModalOpen(true)}
             className="flex items-center gap-3 min-w-0 cursor-pointer rounded-lg -mx-2 px-2 py-1 hover:bg-white/[0.04] transition-colors"
@@ -1188,11 +1210,17 @@ export default function ChannelWindow({
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-sm font-semibold text-white truncate">
+              <div
+                className="flex items-center gap-1.5 text-sm font-semibold truncate"
+                style={{ color: isLightTheme ? "#0f172a" : "#ffffff" }}
+              >
                 {channel.name}
                 <Megaphone size={12} className="text-[#a893ff] shrink-0" />
               </div>
-              <div className="text-[11px] text-zinc-500">
+              <div
+                className="text-[11px]"
+                style={{ color: isLightTheme ? "#64748b" : undefined }}
+              >
                 {channel.subscriberCount} subscribers
               </div>
             </div>
@@ -1215,7 +1243,8 @@ export default function ChannelWindow({
               onClick={handleOpenSearch}
               title="Search posts"
               aria-label="Search posts"
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.06] transition-colors cursor-pointer"
+              style={{ color: isLightTheme ? "#64748b" : undefined }}
             >
               <Search size={16} />
             </button>
@@ -1225,7 +1254,8 @@ export default function ChannelWindow({
                 <button
                   onClick={() => setMenuOpen((v) => !v)}
                   aria-label="Channel menu"
-                  className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  style={{ color: isLightTheme ? "#64748b" : undefined }}
                 >
                   <MoreVertical size={16} />
                 </button>

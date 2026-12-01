@@ -338,9 +338,17 @@ function ChannelItem({
   const lastPostTime = (channel as any).lastPostTime;
   const hoverBg = mode === "light" ? "#efeafd" : "rgba(255,255,255,0.04)";
 
-  const nameColor = "#F3F1FA";
-  const lastMsgColor = active ? "#D7D1EF" : "#8B85A0";
-  const timeColor = active ? "#D7D1EF" : "#7C7690";
+  const nameColor = mode === "light" && !active ? "#1f2937" : "#F3F1FA";
+  const lastMsgColor = active
+    ? "#D7D1EF"
+    : mode === "light"
+      ? "#64748b"
+      : "#8B85A0";
+  const timeColor = active
+    ? "#D7D1EF"
+    : mode === "light"
+      ? "#64748b"
+      : "#7C7690";
   const pinColor = active ? "#ffffff" : accent;
   const draftColor = active ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
 

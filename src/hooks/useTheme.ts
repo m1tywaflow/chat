@@ -6,41 +6,53 @@ import {
   CustomTheme,
   DEFAULT_DARK,
   DEFAULT_LIGHT,
+  isThemeMode,
 } from "@/store/theme-store";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc, type Unsubscribe } from "firebase/firestore";
 
-function applyTheme(theme: CustomTheme) {
+function applyTheme(theme: CustomTheme, mode: "dark" | "light" | "custom") {
   const root = document.documentElement;
   root.style.setProperty("--color-bg", theme.bg);
   root.style.setProperty("--color-text", theme.text);
   root.style.setProperty("--color-msg-bg", theme.msgBg);
   root.style.setProperty("--color-chat-bg", theme.chatBg);
+  root.style.setProperty("--color-sidebar-bg", theme.sideBarBg);
+  root.style.setProperty("--background", theme.bg);
+  root.style.setProperty("--foreground", theme.text);
+  root.dataset.theme = mode;
+  root.style.colorScheme = mode === "light" ? "light" : "dark";
 }
 
 export function useTheme() {
   const { mode, customTheme, setMode, setCustomTheme } = useThemeStore();
 
   useEffect(() => {
-    if (mode === "dark") applyTheme(DEFAULT_DARK);
-    else if (mode === "light") applyTheme(DEFAULT_LIGHT);
-    else applyTheme(customTheme);
+    if (mode === "dark") applyTheme(DEFAULT_DARK, mode);
+    else if (mode === "light") applyTheme(DEFAULT_LIGHT, mode);
+    else applyTheme(customTheme, mode);
   }, [mode, customTheme]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
+    let unsubscribeTheme: Unsubscribe | undefined;
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      unsubscribeTheme?.();
+      unsubscribeTheme = undefined;
       if (!user) return;
       const ref = doc(db, "users", user.uid);
-      return onSnapshot(ref, (snap) => {
+      unsubscribeTheme = onSnapshot(ref, (snap) => {
         if (!snap.exists()) return;
         const data = snap.data();
-        if (data.themeMode) setMode(data.themeMode);
+        if (isThemeMode(data.themeMode)) setMode(data.themeMode);
         if (data.customTheme) setCustomTheme(data.customTheme);
       });
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      unsubscribeTheme?.();
+      unsubscribeAuth();
+    };
+  }, [setMode, setCustomTheme]);
 }
 
 export async function saveThemeToFirestore(

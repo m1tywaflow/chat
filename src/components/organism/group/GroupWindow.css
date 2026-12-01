@@ -32,7 +32,9 @@
   transition: opacity 0.15s;
 }
 .msg-row:hover .reply-btn,
-.msg-row:hover .react-btn {
+.msg-row:hover .react-btn,
+.reply-btn:focus-visible,
+.react-btn:focus-visible {
   opacity: 1;
 }
 .msg-dots {
@@ -43,6 +45,16 @@
 .msg-row:hover .msg-dots {
   opacity: 1;
   transform: scale(1);
+}
+.msg-dots:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.reply-btn:focus-visible,
+.react-btn:focus-visible,
+.msg-dots:focus-visible {
+  outline: 2px solid #a893ff;
+  outline-offset: 2px;
 }
 
 .msg-enter {

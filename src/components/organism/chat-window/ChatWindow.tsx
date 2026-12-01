@@ -1898,6 +1898,7 @@ import {
 } from "lucide-react";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
+import { useThemeStore } from "@/store/theme-store";
 import { createCall, fetchLiveKitToken } from "@/lib/calls";
 import { useCallStore } from "@/store/call-store";
 import { disintegrate } from "@/lib/disintegrate";
@@ -2376,6 +2377,7 @@ const ChatHeader = memo(function ChatHeader({
   onRemoveWallpaper,
   onDeleteChat,
 }: ChatHeaderProps) {
+  const isLightTheme = useThemeStore((state) => state.mode === "light");
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -2410,10 +2412,16 @@ const ChatHeader = memo(function ChatHeader({
             <Bookmark size={17} strokeWidth={2.2} />
           </div>
           <div className="flex flex-col items-start min-w-0">
-            <span className="text-sm font-semibold text-white/80 leading-tight">
+            <span
+              className="text-sm font-semibold text-white/80 leading-tight"
+              style={{ color: isLightTheme ? "#1f2937" : undefined }}
+            >
               {SAVED_CHAT_TITLE}
             </span>
-            <span className="text-[11px] leading-tight text-zinc-500">
+            <span
+              className="text-[11px] leading-tight text-zinc-500"
+              style={{ color: isLightTheme ? "#64748b" : undefined }}
+            >
               Only you can see this chat
             </span>
           </div>
@@ -2444,7 +2452,10 @@ const ChatHeader = memo(function ChatHeader({
           </div>
 
           <div className="flex flex-col items-start min-w-0">
-            <span className="flex items-center gap-1.5 text-sm font-semibold text-white/80 group-hover:text-white transition-colors leading-tight">
+            <span
+              className="flex items-center gap-1.5 text-sm font-semibold text-white/80 group-hover:text-white transition-colors leading-tight"
+              style={{ color: isLightTheme ? "#1f2937" : undefined }}
+            >
               {otherUser?.username ?? "..."}
               {gift && otherUser?.featuredGift && (
                 <img
@@ -2476,7 +2487,10 @@ const ChatHeader = memo(function ChatHeader({
                 ) : online ? (
                   <span className="text-[#34D399]">Online</span>
                 ) : (
-                  <span className="text-zinc-500">
+                  <span
+                    className="text-zinc-500"
+                    style={{ color: isLightTheme ? "#64748b" : undefined }}
+                  >
                     {formatLastSeen(otherUser.lastSeen)}
                   </span>
                 )}
@@ -2578,6 +2592,7 @@ const ChatHeader = memo(function ChatHeader({
 
 export default function ChatWindow() {
   const chatId = useChatStore((s) => s.activeChatId);
+  const isLightTheme = useThemeStore((state) => state.mode === "light");
   const markOpened = useChatStore((s) => s.markOpened);
   const setActiveCall = useCallStore((s) => s.setActiveCall);
   const setLivekitToken = useCallStore((s) => s.setLivekitToken);
@@ -3667,7 +3682,17 @@ export default function ChatWindow() {
           </div>
         )}
 
-        <div className="flex-none flex flex-col border-b border-white/[0.06] bg-[#0d0b17]/90 relative z-20">
+        <div
+          className="flex-none flex flex-col border-b relative z-20"
+          style={{
+            background: isLightTheme
+              ? "rgba(255, 255, 255, 0.92)"
+              : "rgba(13, 11, 23, 0.90)",
+            borderColor: isLightTheme
+              ? "rgba(15, 23, 42, 0.10)"
+              : "rgba(255, 255, 255, 0.06)",
+          }}
+        >
           {selectionMode ? (
             <SelectionBar
               store={store}

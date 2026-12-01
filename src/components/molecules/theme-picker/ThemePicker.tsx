@@ -2,16 +2,14 @@
 
 import {
   useThemeStore,
-  DEFAULT_DARK,
-  DEFAULT_LIGHT,
   ThemeMode,
   CustomTheme,
 } from "@/store/theme-store";
 import { saveThemeToFirestore } from "@/hooks/useTheme";
 import { auth } from "@/lib/firebase";
-import { Moon, Sun, Palette } from "lucide-react";
+import { Moon, Sun, Palette, type LucideIcon } from "lucide-react";
 
-const MODES: { id: ThemeMode; label: string; Icon: any }[] = [
+const MODES: { id: ThemeMode; label: string; Icon: LucideIcon }[] = [
   { id: "dark", label: "Dark", Icon: Moon },
   { id: "light", label: "Light", Icon: Sun },
   { id: "custom", label: "Custom", Icon: Palette },
@@ -29,13 +27,9 @@ export default function ThemePicker() {
 
   async function handleMode(m: ThemeMode) {
     setMode(m);
-    if (m === "dark") setCustomTheme(DEFAULT_DARK);
-    else if (m === "light") setCustomTheme(DEFAULT_LIGHT);
     const uid = auth.currentUser?.uid;
     if (!uid) return;
-    const base =
-      m === "dark" ? DEFAULT_DARK : m === "light" ? DEFAULT_LIGHT : customTheme;
-    await saveThemeToFirestore(uid, m, base);
+    await saveThemeToFirestore(uid, m, customTheme);
   }
 
   async function handleColor(key: keyof CustomTheme, value: string) {

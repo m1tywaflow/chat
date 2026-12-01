@@ -50,7 +50,6 @@ import {
   CheckCheck,
   Megaphone,
   Plus,
-  ChevronsRight,
   LogOut,
   Users,
   MessagesSquare,
@@ -108,6 +107,7 @@ export default function SideBar() {
         : customTheme;
 
   const [query, setQuery] = useState("");
+  const [searchVersion, setSearchVersion] = useState(0);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -140,6 +140,8 @@ export default function SideBar() {
 
   const ctxRef = useRef<HTMLDivElement | null>(null);
   const channelMenuRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const isSearchComposingRef = useRef(false);
 
   useEffect(() => {
     if (typeof window.electronAPI?.onWindowVisibilityChange === "function") {
@@ -226,6 +228,7 @@ export default function SideBar() {
   }, [firebaseUser]);
 
   useEffect(() => {
+    if (isSearchComposingRef.current) return;
     if (!query.trim()) {
       setUsers([]);
       setLoading(false);
@@ -250,7 +253,7 @@ export default function SideBar() {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [query, firebaseUser]);
+  }, [query, firebaseUser, searchVersion]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -280,7 +283,14 @@ export default function SideBar() {
         setChannelMenuOpen(false);
     }
     window.addEventListener("click", handleClick);
-    return () => window.removeEventListener("click", handleClick);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChannelMenuOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("click", handleClick);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [channelMenuOpen]);
 
   useEffect(() => {
@@ -434,8 +444,8 @@ export default function SideBar() {
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded;
 
   const isLight = mode === "light";
-  const accent = "#522fb7";
-  const accentSoft = "#8b6cff";
+  const accent = "#6d4ce8";
+  const accentSoft = "#9b84ff";
   const border = isLight ? "#e5e7eb" : "rgba(255,255,255,0.06)";
   const hoverBg = isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)";
   const subText = isLight ? "#6b7280" : "#9a96ad";
@@ -444,21 +454,19 @@ export default function SideBar() {
   const menuDivider = isLight ? "#eceef2" : "rgba(255,255,255,0.07)";
   const fieldBg = isLight ? "#f1f2f6" : "rgba(255,255,255,0.05)";
   const fieldFocusBg = isLight ? "#ffffff" : "rgba(255,255,255,0.08)";
-  const popBg = isLight ? "#ffffff" : "#16141f";
+  const popBg = isLight ? "#ffffff" : "#15131d";
   const popBorder = isLight ? "#e5e7eb" : "rgba(255,255,255,0.09)";
   const popShadow = isLight
-    ? "0 16px 40px rgba(20,15,50,0.16), 0 2px 8px rgba(20,15,50,0.06)"
-    : "0 16px 40px rgba(0,0,0,0.6), 0 2px 8px rgba(0,0,0,0.3)";
+    ? "0 10px 28px rgba(20,15,50,0.12)"
+    : "0 10px 28px rgba(0,0,0,0.42)";
   const chipBg = isLight ? "rgba(82,47,183,0.1)" : "rgba(139,108,255,0.14)";
   const newBtnBg = channelMenuOpen
     ? isLight
-      ? "rgba(82,47,183,0.08)"
-      : "rgba(82,47,183,0.14)"
-    : isLight
-      ? "#ffffff"
-      : "rgba(255,255,255,0.025)";
+      ? "rgba(109,76,232,0.10)"
+      : "rgba(155,132,255,0.14)"
+    : fieldBg;
   const newBtnBorder = channelMenuOpen
-    ? "rgba(139,108,255,0.35)"
+    ? "rgba(155,132,255,0.45)"
     : isLight
       ? "#d9dce3"
       : "rgba(255,255,255,0.07)";
@@ -523,7 +531,6 @@ export default function SideBar() {
       key: "channel",
       icon: <Megaphone size={15} />,
       title: "New channel",
-      subtitle: "Broadcast to subscribers",
       accented: true,
       onClick: () => setCreateChannelOpen(true),
     },
@@ -531,7 +538,6 @@ export default function SideBar() {
       key: "group",
       icon: <Users size={15} />,
       title: "New group",
-      subtitle: "Chat with multiple people",
       accented: true,
       onClick: () => setCreateGroupOpen(true),
     },
@@ -539,18 +545,18 @@ export default function SideBar() {
       key: "find",
       icon: <Search size={15} />,
       title: "Find a channel",
-      subtitle: "Discover public channels",
       accented: false,
       onClick: () => setSearchChannelOpen(true),
     },
   ];
 
   const sectionHeaderClass =
-    "sticky top-0 z-10 flex items-center justify-between px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em]";
+    "sticky top-0 z-10 flex items-center justify-between px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em]";
 
   return (
     <>
       <style>{`
+        .sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(167,139,250,0.34) transparent; }
         .sidebar-scroll::-webkit-scrollbar { width: 4px; }
         .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
         .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(167,139,250,0.2); border-radius: 999px; }
@@ -566,13 +572,17 @@ export default function SideBar() {
           box-shadow: inset 0 0 0 1.5px var(--sb-accent-soft);
         }
         .sb-field input::placeholder { color: var(--sb-muted); }
-        .sb-new-btn { transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease; }
-        .sb-new-btn:hover { border-color: rgba(139,108,255,0.35); }
+        .sb-new-btn { border: 1px solid; transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease; }
+        .sb-new-btn:hover { border-color: rgba(155,132,255,0.48) !important; }
+        .sb-new-btn:focus-visible, .sb-action:focus-visible, .sb-icon-button:focus-visible { outline: 2px solid var(--sb-accent-soft); outline-offset: 2px; }
         .sb-new-btn:active { transform: scale(0.985); }
         .sb-pop { animation: sbPop 0.13s ease-out; transform-origin: top left; }
         .sb-fade { animation: sbFade 0.15s ease; }
         .sb-press { transition: background 0.15s ease, transform 0.12s ease; }
         .sb-press:active { transform: scale(0.975); }
+        .sb-action, .sb-icon-button { transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease; }
+        .sb-action:hover, .sb-icon-button:hover { background: var(--sb-hover); }
+        .sb-action:active, .sb-icon-button:active { transform: scale(0.97); }
         @keyframes sbPop {
           from { opacity: 0; transform: scale(0.95) translateY(-3px); }
           to { opacity: 1; transform: scale(1) translateY(0); }
@@ -580,6 +590,10 @@ export default function SideBar() {
         @keyframes sbFade {
           from { opacity: 0; }
           to { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sb-pop, .sb-fade { animation: none; }
+          .sb-field, .sb-new-btn, .sb-action, .sb-icon-button, .sb-press { transition: none; }
         }
       `}</style>
 
@@ -595,37 +609,47 @@ export default function SideBar() {
             "--sb-border": border,
             "--sb-accent-soft": accentSoft,
             "--sb-muted": mutedText,
+            "--sb-hover": hoverBg,
           } as React.CSSProperties
         }
       >
-        <div className="px-4 pt-4 pb-3">
-          <div className="relative">
-            <div className="sb-field relative flex items-center w-full h-11 rounded-[15px]">
+        <div className="px-3 pt-3 pb-2">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <div className="sb-field relative flex items-center w-full h-10 rounded-xl">
               <Search
-                size={16}
-                className="absolute left-3.5 pointer-events-none"
+                size={15}
+                className="absolute left-3 pointer-events-none"
                 style={{ color: mutedText }}
               />
 
               <input
+                ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onCompositionStart={() => {
+                  isSearchComposingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  isSearchComposingRef.current = false;
+                  setSearchVersion((version) => version + 1);
+                }}
                 placeholder="Search users..."
-                className="w-full h-full pl-10 pr-10 rounded-[15px] outline-none bg-transparent text-[13.5px]"
+                aria-label="Search users"
+                className="w-full h-full pl-9 pr-9 rounded-xl outline-none bg-transparent text-[13px]"
                 style={{ color: theme.text }}
               />
 
               {query ? (
                 <button
-                  onClick={() => setQuery("")}
-                  className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full transition-colors cursor-pointer"
+                  onClick={() => {
+                    isSearchComposingRef.current = false;
+                    setQuery("");
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="sb-icon-button absolute right-2 flex h-6 w-6 items-center justify-center rounded-md cursor-pointer"
                   style={{ color: subText }}
-                  onMouseEnter={(e) =>
-                    (e.currentTarget.style.background = hoverBg)
-                  }
-                  onMouseLeave={(e) =>
-                    (e.currentTarget.style.background = "transparent")
-                  }
                 >
                   <X size={13} />
                 </button>
@@ -637,44 +661,32 @@ export default function SideBar() {
                   <UserCircle size={16} strokeWidth={1.7} />
                 </div>
               )}
+              </div>
             </div>
 
-            <div className="relative mt-2.5" ref={channelMenuRef}>
+            <div className="relative shrink-0" ref={channelMenuRef}>
               <button
-                onClick={() => setChannelMenuOpen((v) => !v)}
-                className="sb-new-btn group w-full h-10 flex items-center justify-between rounded-[13px] px-3.5 border cursor-pointer"
+                onClick={() => setChannelMenuOpen((value) => !value)}
+                aria-label="Create or find a conversation"
+                aria-controls="sidebar-create-actions"
+                aria-expanded={channelMenuOpen}
+                title="New conversation"
+                className="sb-new-btn flex h-10 w-10 items-center justify-center rounded-xl cursor-pointer"
                 style={{
                   background: newBtnBg,
                   borderColor: newBtnBorder,
+                  color: accentSoft,
                 }}
               >
-                <span className="flex items-center gap-2.5">
-                  <span
-                    className="flex h-6 w-6 items-center justify-center rounded-lg"
-                    style={{ background: chipBg, color: accentSoft }}
-                  >
-                    <Plus size={14} />
-                  </span>
-
-                  <span
-                    className="text-[13px] font-medium"
-                    style={{ color: menuText }}
-                  >
-                    New
-                  </span>
-                </span>
-
-                <ChevronsRight
-                  size={14}
-                  className={`transition-transform duration-200 ${channelMenuOpen ? "rotate-90" : ""
-                    }`}
-                  style={{ color: mutedText }}
-                />
+                <Plus size={17} />
               </button>
 
               {channelMenuOpen && (
                 <div
-                  className="sb-pop absolute left-0 right-0 top-[45px] rounded-[14px] border overflow-hidden z-50 p-1.5"
+                  id="sidebar-create-actions"
+                  role="group"
+                  aria-label="Create or find a conversation"
+                  className="sb-pop absolute right-0 top-12 w-52 rounded-xl border overflow-hidden z-50 p-1"
                   style={{
                     background: popBg,
                     borderColor: popBorder,
@@ -684,27 +696,18 @@ export default function SideBar() {
                   {newMenuItems.map((entry, index) => (
                     <div key={entry.key}>
                       {index === newMenuItems.length - 1 && (
-                        <div
-                          className="my-1.5 h-px"
-                          style={{ background: menuDivider }}
-                        />
+                        <div className="my-1 h-px" style={{ background: menuDivider }} />
                       )}
                       <button
                         onClick={() => {
                           entry.onClick();
                           setChannelMenuOpen(false);
                         }}
-                        className="sb-press w-full flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-left cursor-pointer"
+                        className="sb-action w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left cursor-pointer"
                         style={{ color: menuText }}
-                        onMouseEnter={(e) =>
-                          (e.currentTarget.style.background = hoverBg)
-                        }
-                        onMouseLeave={(e) =>
-                          (e.currentTarget.style.background = "transparent")
-                        }
                       >
                         <span
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
                           style={{
                             background: entry.accented ? chipBg : fieldBg,
                             color: entry.accented ? accentSoft : mutedText,
@@ -712,17 +715,8 @@ export default function SideBar() {
                         >
                           {entry.icon}
                         </span>
-
-                        <span className="flex flex-col leading-tight min-w-0">
-                          <span className="text-[13px] font-medium">
-                            {entry.title}
-                          </span>
-                          <span
-                            className="text-[11px] mt-0.5 truncate"
-                            style={{ color: mutedText }}
-                          >
-                            {entry.subtitle}
-                          </span>
+                        <span className="text-[12.5px] font-medium truncate">
+                          {entry.title}
                         </span>
                       </button>
                     </div>
@@ -865,15 +859,13 @@ export default function SideBar() {
         </div>
 
         <div
-          className="flex items-center gap-2 px-3 py-3 border-t"
+          className="flex items-center gap-1 px-3 py-2 border-t"
           style={{ borderColor: border }}
         >
           <button
             onClick={() => setShowProfile(true)}
-            className="sb-press flex h-11 flex-1 min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2.5 text-left"
-            style={{ color: theme.text, background: fieldBg }}
-            onMouseEnter={(e) => (e.currentTarget.style.background = hoverBg)}
-            onMouseLeave={(e) => (e.currentTarget.style.background = fieldBg)}
+            className="sb-action flex h-9 flex-1 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left"
+            style={{ color: theme.text }}
           >
             <span
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
@@ -888,16 +880,8 @@ export default function SideBar() {
 
           <Link
             href="/settings"
-            className="sb-press flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-            style={{ color: subText, background: fieldBg }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = hoverBg;
-              e.currentTarget.style.color = accentSoft;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = fieldBg;
-              e.currentTarget.style.color = subText;
-            }}
+            className="sb-icon-button flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+            style={{ color: subText }}
             aria-label="Settings"
           >
             <Settings size={18} />

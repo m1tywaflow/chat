@@ -5,6 +5,10 @@ import { persist } from "zustand/middleware";
 
 export type ThemeMode = "dark" | "light" | "custom";
 
+export function isThemeMode(value: unknown): value is ThemeMode {
+  return value === "dark" || value === "light" || value === "custom";
+}
+
 export interface CustomTheme {
   bg: string;
   text: string;
@@ -29,6 +33,16 @@ export const DEFAULT_LIGHT: CustomTheme = {
   sideBarBg: "#fff",
 };
 
+export function normalizeTheme(theme?: Partial<CustomTheme> | null): CustomTheme {
+  return { ...DEFAULT_DARK, ...theme };
+}
+
+export function resolveTheme(mode: ThemeMode, customTheme: CustomTheme): CustomTheme {
+  if (mode === "dark") return DEFAULT_DARK;
+  if (mode === "light") return DEFAULT_LIGHT;
+  return normalizeTheme(customTheme);
+}
+
 interface ThemeStore {
   mode: ThemeMode;
   customTheme: CustomTheme;
@@ -44,7 +58,7 @@ export const useThemeStore = create<ThemeStore>()(
       setMode: (mode) => set({ mode }),
       setCustomTheme: (theme) =>
         set((state) => ({
-          customTheme: { ...state.customTheme, ...theme },
+          customTheme: normalizeTheme({ ...state.customTheme, ...theme }),
         })),
     }),
     {
