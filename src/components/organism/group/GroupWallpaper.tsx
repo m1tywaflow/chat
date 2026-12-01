@@ -4,6 +4,40 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { decoSrc } from "@/lib/cdn";
 
 const loadedFull = new Set<string>();
+const loadingFull = new Map<string, Promise<boolean>>();
+const MAX_CACHED_WALLPAPERS = 24;
+
+function markWallpaperLoaded(src: string) {
+    loadedFull.add(src);
+    if (loadedFull.size <= MAX_CACHED_WALLPAPERS) return;
+    const oldest = loadedFull.values().next().value;
+    if (oldest) loadedFull.delete(oldest);
+}
+
+function loadFullWallpaper(src: string): Promise<boolean> {
+    if (loadedFull.has(src)) return Promise.resolve(true);
+
+    const existing = loadingFull.get(src);
+    if (existing) return existing;
+
+    const request = new Promise<boolean>((resolve) => {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = src;
+        img.decode().then(
+            () => {
+                markWallpaperLoaded(src);
+                resolve(true);
+            },
+            () => resolve(false)
+        );
+    }).finally(() => {
+        loadingFull.delete(src);
+    });
+
+    loadingFull.set(src, request);
+    return request;
+}
 
 function pickWidth() {
     if (typeof window === "undefined") return 1600;
@@ -19,11 +53,7 @@ function tinySrc(url: string) {
 export function preloadWallpaper(url?: string | null) {
     if (!url || typeof window === "undefined") return;
     const full = decoSrc(url, pickWidth());
-    if (loadedFull.has(full)) return;
-    const img = new Image();
-    img.decoding = "async";
-    img.src = full;
-    img.decode().catch(() => { }).then(() => loadedFull.add(full));
+    void loadFullWallpaper(full);
 }
 export function getCachedWallpaper(groupId: string) {
     try {
@@ -47,22 +77,11 @@ function GroupWallpaper({ url }: { url: string }) {
     const [ready, setReady] = useState(() => loadedFull.has(full));
 
     useEffect(() => {
-        if (loadedFull.has(full)) {
-            setReady(true);
-            return;
-        }
-        setReady(false);
+        if (loadedFull.has(full)) return;
         let cancelled = false;
-        const img = new Image();
-        img.decoding = "async";
-        img.src = full;
-        img
-            .decode()
-            .catch(() => { })
-            .then(() => {
+        loadFullWallpaper(full).then((loaded) => {
                 if (cancelled) return;
-                loadedFull.add(full);
-                setReady(true);
+                setReady(loaded);
             });
         return () => {
             cancelled = true;

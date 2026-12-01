@@ -1521,7 +1521,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         onDrop={handleDrop}
       >
         {wallpaper?.url ? (
-          <GroupWallpaper url={wallpaper.url} />
+          <GroupWallpaper key={wallpaper.url} url={wallpaper.url} />
         ) : (
           <div
             className="pointer-events-none absolute inset-0 z-0"
