@@ -6,13 +6,14 @@ import {
   getDocs,
   setDoc,
   updateDoc,
-  deleteDoc,
   query,
   where,
   orderBy,
   startAt,
   endAt,
   limit,
+  startAfter,
+  documentId,
   onSnapshot,
   serverTimestamp,
   runTransaction,
@@ -291,20 +292,44 @@ export function subscribeToMyChannels(
   };
 }
 
+const CHANNEL_POSTS_PAGE_SIZE = 50;
+
 export function subscribeToChannelPosts(
   channelId: string,
-  callback: (posts: ChannelPost[]) => void
+  callback: (posts: ChannelPost[], hasMore: boolean) => void
 ) {
   const q = query(
     collection(db, "channels", channelId, "posts"),
     orderBy("createdAt", "desc"),
-    limit(50)
+    orderBy(documentId(), "desc"),
+    limit(CHANNEL_POSTS_PAGE_SIZE)
   );
   return onSnapshot(q, (snap) => {
     callback(
-      snap.docs.map((d) => ({ id: d.id, ...d.data() })) as ChannelPost[]
+      snap.docs.map((d) => ({ id: d.id, ...d.data() })) as ChannelPost[],
+      snap.docs.length === CHANNEL_POSTS_PAGE_SIZE
     );
   });
+}
+
+export async function loadOlderChannelPosts(
+  channelId: string,
+  beforePost: Pick<ChannelPost, "id" | "createdAt">
+): Promise<{ posts: ChannelPost[]; hasMore: boolean }> {
+  const q = query(
+    collection(db, "channels", channelId, "posts"),
+    orderBy("createdAt", "desc"),
+    orderBy(documentId(), "desc"),
+    startAfter(beforePost.createdAt, beforePost.id),
+    limit(CHANNEL_POSTS_PAGE_SIZE)
+  );
+  const snap = await getDocs(q);
+  return {
+    posts: snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }) as ChannelPost)
+      .reverse(),
+    hasMore: snap.docs.length === CHANNEL_POSTS_PAGE_SIZE,
+  };
 }
 
 export function subscribeToChannelPost(
@@ -508,7 +533,33 @@ export async function deleteChannelPost(channelId: string, postId: string) {
 }
 
 export async function deleteChannel(channelId: string) {
-  await deleteDoc(doc(db, "channels", channelId));
+  if (!channelId) return;
+
+  const channelRef = doc(db, "channels", channelId);
+  const [postsSnap, subscribersSnap] = await Promise.all([
+    getDocs(collection(channelRef, "posts")),
+    getDocs(collection(channelRef, "subscribers")),
+  ]);
+  const refs = [...subscribersSnap.docs.map((snap) => snap.ref)];
+
+  for (const postSnap of postsSnap.docs) {
+    const [commentsSnap, viewersSnap] = await Promise.all([
+      getDocs(collection(postSnap.ref, "comments")),
+      getDocs(collection(postSnap.ref, "viewers")),
+    ]);
+    refs.push(
+      ...commentsSnap.docs.map((snap) => snap.ref),
+      ...viewersSnap.docs.map((snap) => snap.ref),
+      postSnap.ref
+    );
+  }
+  refs.push(channelRef);
+
+  for (let index = 0; index < refs.length; index += DELETE_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    refs.slice(index, index + DELETE_BATCH_SIZE).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
 }
 
 export function subscribeToPostComments(

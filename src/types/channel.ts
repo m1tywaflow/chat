@@ -86,6 +86,8 @@ export interface Channel {
   unreadCounts?: {
     [uid: string]: number;
   };
+  /** Client-derived state from the current user's subscriber document. */
+  unreadCount?: number;
   deleted?: {
     [uid: string]: boolean;
   };

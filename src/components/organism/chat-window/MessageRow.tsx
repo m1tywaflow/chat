@@ -22,8 +22,10 @@ import ForwardedFrom from "@/components/atoms/ForwardedFrom";
 import VoiceBubble from "@/components/atoms/VoiceBubble";
 import VideoThumb from "@/components/atoms/VideoThumb";
 import LinkPreview from "./LinkPreview";
+import ProfileShareCard from "./ProfileShareCard";
 import { CUSTOM_EMOJIS, isCustomEmojiUrl } from "@/lib/customEmoji";
 import { extractFirstUrl } from "@/lib/links";
+import { getUsernameFromProfileLink } from "@/lib/profile-links";
 import {
     MessageMeta,
     ReactionGlyph,
@@ -350,6 +352,8 @@ export interface MessageRowProps {
     onReact: (id: string, token: string) => void;
     onScrollToMessage: (id: string) => void;
     onOpenLightbox: (url: string) => void;
+    onOpenSharedProfile: (userId: string) => void;
+    onStartChat: (userId: string) => void;
     onMediaLoad: () => void;
     onSubmitEdit: (id: string, text: string) => void;
     onCancelEdit: () => void;
@@ -410,6 +414,8 @@ const MessageRow = memo(function MessageRow({
     onReact,
     onScrollToMessage,
     onOpenLightbox,
+    onOpenSharedProfile,
+    onStartChat,
     onMediaLoad,
     onSubmitEdit,
     onCancelEdit,
@@ -438,6 +444,10 @@ const MessageRow = memo(function MessageRow({
     const linkUrl = useMemo(
         () => (canPreview ? extractFirstUrl(m.text) : null),
         [canPreview, m.text]
+    );
+    const sharedUsername = useMemo(
+        () => (linkUrl ? getUsernameFromProfileLink(linkUrl) : null),
+        [linkUrl]
     );
 
     const bubbleClass = isStickerMsg
@@ -655,13 +665,22 @@ const MessageRow = memo(function MessageRow({
                                                     variant="inline"
                                                 />
                                             </div>
-                                            {linkUrl && !m.imageUrl && (
+                                            {sharedUsername && !m.imageUrl ? (
+                                                <ProfileShareCard
+                                                    username={sharedUsername}
+                                                    isMine={isMine}
+                                                    myUid={myUid}
+                                                    onOpenProfile={onOpenSharedProfile}
+                                                    onStartChat={onStartChat}
+                                                    onLayout={onMediaLoad}
+                                                />
+                                            ) : linkUrl && !m.imageUrl ? (
                                                 <LinkPreview
                                                     url={linkUrl}
                                                     isMine={isMine}
                                                     onLayout={onMediaLoad}
                                                 />
-                                            )}
+                                            ) : null}
                                         </>
                                     )
                                 )}

@@ -26,12 +26,15 @@ import {
   Pipette,
   Megaphone,
   ChevronDown,
+  ChevronRight,
+  Link2,
 } from "lucide-react";
 import { AVATAR_DECORATIONS } from "@/lib/avatarDecorations";
 import { BADGE } from "@/lib/badge";
 import { getChannelByOwner } from "@/lib/firestore/channels";
 import { useChannelStore } from "@/store/channel-store";
 import { useChatStore } from "@/store/chat-store";
+import { createProfileLink } from "@/lib/profile-links";
 
 const ImageCropper = dynamic(() => import("../image-cropper/ImageCropper"), {
   ssr: false,
@@ -92,9 +95,13 @@ const CSS = `
 .pm-glow{animation:pmGlow 4s ease-in-out infinite;transition:background .3s ease}
 .pm-acc{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .2s ease-out,visibility 0s linear .2s}
 .pm-acc[data-open="true"]{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .2s ease-out,visibility 0s}
+.pm-gifts-scroll::-webkit-scrollbar{width:4px}
+.pm-gifts-scroll::-webkit-scrollbar-track{background:transparent}
+.pm-gifts-scroll::-webkit-scrollbar-thumb{background:rgba(167,139,250,.35);border-radius:999px}
 @media (prefers-reduced-motion:reduce){
   .pm-overlay,.pm-card,.pm-gift-detail,.pm-glow{animation:none!important}
   .pm-acc,.pm-acc[data-open="true"]{transition:none!important}
+  .pm-gifts-scroll{scroll-behavior:auto!important}
 }
 `;
 
@@ -210,7 +217,7 @@ const GiftTile = memo(function GiftTile({
     <button
       type="button"
       onClick={() => onSelect(giftId)}
-      className="group flex flex-col items-center gap-1.5 cursor-pointer"
+      className="group flex flex-col items-center gap-1.5 cursor-pointer snap-start"
       style={{ "--rc": `${color}55` } as CSSProperties}
     >
       <div
@@ -526,6 +533,8 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
     null
   );
   const [showFullProfile, setShowFullProfile] = useState(false);
+  const [profileLinkCopied, setProfileLinkCopied] = useState(false);
+  const profileLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [ownedChannel, setOwnedChannel] = useState<{
     id: string;
     name: string;
@@ -540,10 +549,36 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
   const targetUid = userId ?? currentUser?.uid;
   const isOwnProfile = !userId || userId === currentUser?.uid;
 
+  useEffect(() => () => {
+    if (profileLinkTimerRef.current) clearTimeout(profileLinkTimerRef.current);
+  }, []);
+
   const validGifts = useMemo(
     () => gifts.filter((id) => !!GIFTS[id]),
     [gifts]
   );
+  const orderedGifts = useMemo(() => {
+    if (!featuredGift || !validGifts.includes(featuredGift)) {
+      return validGifts;
+    }
+    return [featuredGift, ...validGifts.filter((id) => id !== featuredGift)];
+  }, [featuredGift, validGifts]);
+
+  const copyProfileLink = useCallback(async () => {
+    const link = createProfileLink(username);
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setProfileLinkCopied(true);
+      if (profileLinkTimerRef.current) clearTimeout(profileLinkTimerRef.current);
+      profileLinkTimerRef.current = setTimeout(() => {
+        setProfileLinkCopied(false);
+        profileLinkTimerRef.current = null;
+      }, 1500);
+    } catch (error) {
+      console.error("Copy profile link failed:", error);
+    }
+  }, [username]);
 
   const joined = useMemo(() => {
     if (userId) return "";
@@ -923,14 +958,16 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                 </div>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close profile"
-              className="absolute top-3 right-3 z-10 text-white/45 hover:text-white transition-colors"
-            >
-              <X size={17} />
-            </button>
+            <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close profile"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-white/45 hover:bg-black/20 hover:text-white transition-colors"
+              >
+                <X size={17} />
+              </button>
+            </div>
           </div>
 
           <div className="w-full flex flex-col items-center px-7 pb-7 relative z-[6]">
@@ -1070,36 +1107,41 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                   />
                 )}
               </div>
-              {joined && (
-                <span className="text-[10px] text-white/25 tracking-widest uppercase">
-                  joined {joined}
-                </span>
+              {username && (
+                <button
+                  type="button"
+                  onClick={copyProfileLink}
+                  aria-label={profileLinkCopied ? "Profile link copied" : "Copy profile link"}
+                  title={profileLinkCopied ? "Copied" : "Copy profile link"}
+                  className="flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-white/35 hover:bg-white/[0.06] hover:text-white/65 transition-colors"
+                >
+                  <span>{profileLinkCopied ? "Copied" : `@${username}`}</span>
+                  {profileLinkCopied ? <Check size={11} /> : <Link2 size={11} />}
+                </button>
               )}
-
-              {badges.map((badgeId) => {
-                const badgeData = BADGE_BY_ID.get(badgeId);
-                if (!badgeData) return null;
-                return (
-                  <div
-                    key={badgeData.id}
-                    className="mt-1 px-2.5 py-1 flex items-center gap-1.5 rounded-full border border-white/[0.06]"
-                    style={{ background: "rgba(255,255,255,0.05)" }}
-                  >
-                    {badgeData.url && (
-                      <img
-                        src={badgeData.url}
-                        alt={badgeData.label}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-5 h-5 object-contain"
-                      />
-                    )}
-                    <span className="text-[12px] font-medium tracking-wide text-white/70">
-                      {badgeData.label}
-                    </span>
-                  </div>
-                );
-              })}
+              {(joined || badges.length > 0) && (
+                <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] text-white/30">
+                  {joined && <span>Joined {joined}</span>}
+                  {badges.map((badgeId) => {
+                    const badgeData = BADGE_BY_ID.get(badgeId);
+                    if (!badgeData) return null;
+                    return (
+                      <span key={badgeData.id} className="flex items-center gap-1 text-white/50">
+                        {badgeData.url && (
+                          <img
+                            src={badgeData.url}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="w-3.5 h-3.5 object-contain"
+                          />
+                        )}
+                        {badgeData.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {bio && !editing && (
@@ -1112,7 +1154,8 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
               <button
                 type="button"
                 onClick={openOwnedChannel}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/[0.05] bg-white/[0.03] hover:bg-white/[0.06] transition-colors mb-4 cursor-pointer"
+                aria-label={`Open ${ownedChannel.name} channel`}
+                className="group w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/[0.05] bg-white/[0.03] hover:bg-white/[0.06] transition-colors mb-4 cursor-pointer"
               >
                 <div className="shrink-0 w-9 h-9 rounded-full bg-white/[0.05] flex items-center justify-center overflow-hidden text-white/60 text-sm font-medium">
                   {ownedChannel.avatarUrl ? (
@@ -1128,14 +1171,17 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                   )}
                 </div>
                 <div className="flex-1 min-w-0 text-left">
+                  <div className="mb-0.5 flex items-center gap-1 text-[9px] font-medium uppercase tracking-[0.14em] text-white/30">
+                    <Megaphone size={10} /> Channel
+                  </div>
                   <div className="flex items-center gap-1.5 text-[13px] font-medium text-white truncate">
                     {ownedChannel.name}
-                    <Megaphone size={11} className="text-white/40 shrink-0" />
                   </div>
                   <div className="text-[11px] text-white/30">
                     {ownedChannel.subscriberCount} subscribers
                   </div>
                 </div>
+                <ChevronRight size={16} className="shrink-0 text-white/25 group-hover:text-white/60 transition-colors" />
               </button>
             )}
 
@@ -1397,20 +1443,20 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                       </span>
                     </div>
                     <div
-                      className={`grid grid-cols-2 gap-3 ${validGifts.length > 4
-                        ? "max-h-[380px] overflow-y-auto pr-1"
+                      className={`pm-gifts-scroll grid grid-cols-2 gap-3 ${orderedGifts.length > 4
+                        ? "max-h-[318px] overflow-y-auto scroll-smooth snap-y snap-mandatory pr-1"
                         : ""
                         }`}
                       style={
-                        validGifts.length > 4
+                        orderedGifts.length > 4
                           ? {
                             scrollbarWidth: "thin",
-                            scrollbarColor: `${ACCENT}40 transparent`,
+                            scrollbarColor: `${ACCENT}55 transparent`,
                           }
                           : undefined
                       }
                     >
-                      {validGifts.map((giftId, i) => (
+                      {orderedGifts.map((giftId, i) => (
                         <GiftTile
                           key={giftId + i}
                           giftId={giftId}

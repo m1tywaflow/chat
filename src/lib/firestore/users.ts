@@ -21,9 +21,15 @@ export async function findUserByUsername(
 
   if (!clean) return null;
 
-  const q = query(collection(db, "users"), where("username", "==", clean));
-
-  const snap = await getDocs(q);
+  const byNormalizedUsername = query(
+    collection(db, "users"),
+    where("usernameLower", "==", clean),
+    limit(1)
+  );
+  const normalizedSnap = await getDocs(byNormalizedUsername);
+  const snap = normalizedSnap.empty
+    ? await getDocs(query(collection(db, "users"), where("username", "==", clean), limit(1)))
+    : normalizedSnap;
 
   if (snap.empty) return null;
 

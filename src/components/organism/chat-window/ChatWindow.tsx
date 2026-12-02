@@ -1857,6 +1857,7 @@ import {
   subscribeToMessages,
   loadOlderMessages,
   sendMessage,
+  createOrGetChat,
   sendVoiceMessage,
   markMessageRead,
   toggleReaction,
@@ -2605,6 +2606,7 @@ export default function ChatWindow() {
   const [isTyping, setIsTyping] = useState(false);
   const [replyMessage, setReplyMessage] = useState<any | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
   const [pickerExpanded, setPickerExpanded] = useState(false);
@@ -2712,6 +2714,7 @@ export default function ChatWindow() {
     commitPending(EMPTY_LIST);
     setMessages([]);
     setProfileOpen(false);
+    setProfileUserId(null);
     setFirstUnreadId(null);
     setShowScrollButton(false);
     setIsTyping(false);
@@ -3027,8 +3030,26 @@ export default function ChatWindow() {
   const cancelEdit = useCallback(() => setEditingId(null), []);
   const cancelReply = useCallback(() => setReplyMessage(null), []);
   const expandPicker = useCallback(() => setPickerExpanded(true), []);
-  const closeProfile = useCallback(() => setProfileOpen(false), []);
-  const openProfile = useCallback(() => setProfileOpen(true), []);
+  const closeProfile = useCallback(() => {
+    setProfileOpen(false);
+    setProfileUserId(null);
+  }, []);
+  const openProfile = useCallback((userId?: string) => {
+    const targetUserId = userId ?? otherUser?.id;
+    if (typeof targetUserId !== "string" || !targetUserId) return;
+    setProfileUserId(targetUserId);
+    setProfileOpen(true);
+  }, [otherUser?.id]);
+
+  const startChatWithUser = useCallback(async (userId: string) => {
+    if (!myUid || userId === myUid) return;
+    try {
+      const nextChatId = await createOrGetChat(myUid, userId);
+      useChatStore.getState().setActiveChat(nextChatId);
+    } catch (error) {
+      console.error("Open shared profile chat failed:", error);
+    }
+  }, [myUid]);
 
   const handleDropFile = useCallback((file: File) => {
     composerRef.current?.attachFile(file);
@@ -3649,8 +3670,8 @@ export default function ChatWindow() {
 
       {lightboxUrl && <Lightbox url={lightboxUrl} onClose={closeLightbox} />}
 
-      {profileOpen && !isSaved && otherUser?.id && (
-        <ProfileModal userId={otherUser.id} onClose={closeProfile} />
+      {profileOpen && profileUserId && (
+        <ProfileModal userId={profileUserId} onClose={closeProfile} />
       )}
 
       {confirmCopy && (
@@ -3752,7 +3773,7 @@ export default function ChatWindow() {
               otherUser={otherUser}
               isTyping={isTyping}
               hasWallpaper={Boolean(wallpaper?.url)}
-              onOpenProfile={openProfile}
+              onOpenProfile={() => openProfile()}
               onSearch={openSearch}
               onCall={handleStartCall}
               onPickWallpaper={pickWallpaper}
@@ -3854,6 +3875,8 @@ export default function ChatWindow() {
                 onReact={handleReact}
                 onScrollToMessage={scrollToMessage}
                 onOpenLightbox={openLightbox}
+                onOpenSharedProfile={openProfile}
+                onStartChat={startChatWithUser}
                 onMediaLoad={handleMediaLoad}
                 onSubmitEdit={submitEdit}
                 onCancelEdit={cancelEdit}

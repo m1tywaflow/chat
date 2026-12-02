@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { X, Search, Check, Radio } from "lucide-react";
 import { Channel } from "@/types/channel";
 import {
@@ -24,32 +24,71 @@ export default function ChannelSearchModal({
   const [results, setResults] = useState<Channel[]>([]);
   const [loading, setLoading] = useState(false);
   const [subscribed, setSubscribed] = useState<Set<string>>(myChannelIds);
+  const [pendingSubscriptions, setPendingSubscriptions] = useState<Set<string>>(
+    () => new Set()
+  );
+  const searchRequestRef = useRef(0);
 
   useEffect(() => {
     if (!term.trim()) {
+      searchRequestRef.current++;
       setResults([]);
       setLoading(false);
       return;
     }
+    const requestId = ++searchRequestRef.current;
+    let cancelled = false;
     setLoading(true);
     const timeout = setTimeout(async () => {
-      const found = await searchChannels(term);
-      setResults(found);
-      setLoading(false);
+      try {
+        const found = await searchChannels(term);
+        if (!cancelled && requestId === searchRequestRef.current) {
+          setResults(found);
+        }
+      } catch (error) {
+        console.error("Channel search failed:", error);
+        if (!cancelled && requestId === searchRequestRef.current) {
+          setResults([]);
+        }
+      } finally {
+        if (!cancelled && requestId === searchRequestRef.current) {
+          setLoading(false);
+        }
+      }
     }, 300);
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [term]);
 
   async function toggleSub(channelId: string, ownerId: string) {
-    if (ownerId === uid) return;
-    if (subscribed.has(channelId)) {
-      setSubscribed(
-        (prev) => new Set([...prev].filter((id) => id !== channelId))
-      );
-      await unsubscribeFromChannel(channelId, uid);
-    } else {
-      setSubscribed((prev) => new Set([...prev, channelId]));
-      await subscribeToChannel(channelId, uid);
+    if (ownerId === uid || pendingSubscriptions.has(channelId)) return;
+    const wasSubscribed = subscribed.has(channelId);
+    setPendingSubscriptions((prev) => new Set(prev).add(channelId));
+    setSubscribed((prev) => {
+      const next = new Set(prev);
+      if (wasSubscribed) next.delete(channelId);
+      else next.add(channelId);
+      return next;
+    });
+    try {
+      if (wasSubscribed) await unsubscribeFromChannel(channelId, uid);
+      else await subscribeToChannel(channelId, uid);
+    } catch (error) {
+      console.error("Channel subscription failed:", error);
+      setSubscribed((prev) => {
+        const next = new Set(prev);
+        if (wasSubscribed) next.add(channelId);
+        else next.delete(channelId);
+        return next;
+      });
+    } finally {
+      setPendingSubscriptions((prev) => {
+        const next = new Set(prev);
+        next.delete(channelId);
+        return next;
+      });
     }
   }
 
@@ -147,6 +186,7 @@ export default function ChannelSearchModal({
             results.map((ch) => {
               const isSub = subscribed.has(ch.id);
               const isOwner = ch.ownerId === uid;
+              const isPending = pendingSubscriptions.has(ch.id);
               return (
                 <div
                   key={ch.id}
@@ -190,8 +230,9 @@ export default function ChannelSearchModal({
                           ? "bg-[#34D399]/10 text-[#34D399] border border-[#34D399]/20 hover:bg-[#34D399]/[0.15]"
                           : "bg-[#7c5cff]/15 text-[#a78bfa] border border-[#7c5cff]/25 hover:bg-[#7c5cff]/25"
                       }`}
+                      disabled={isPending}
                     >
-                      {isSub ? (
+                      {isPending ? "Updating…" : isSub ? (
                         <span className="flex items-center gap-1">
                           <Check size={11} />
                           Subscribed

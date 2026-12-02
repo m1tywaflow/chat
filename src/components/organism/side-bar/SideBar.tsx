@@ -10,7 +10,8 @@ import {
   createOrGetChat,
   togglePinChat,
 } from "@/lib/firestore/chats";
-import { searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
+import { findUserByUsername, searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
+import { getUsernameFromProfileLink } from "@/lib/profile-links";
 import {
   subscribeToMyChannels,
   togglePinChannel,
@@ -238,7 +239,11 @@ export default function SideBar() {
     const timeout = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await searchUsers(query.trim());
+        const sharedUsername = getUsernameFromProfileLink(query);
+        const sharedUser = sharedUsername
+          ? await findUserByUsername(sharedUsername)
+          : null;
+        const res = sharedUser ? [sharedUser] : await searchUsers(query.trim());
         if (!cancelled) {
           setUsers(res.filter((u) => u.id !== firebaseUser?.uid));
         }
@@ -634,7 +639,7 @@ export default function SideBar() {
                   isSearchComposingRef.current = false;
                   setSearchVersion((version) => version + 1);
                 }}
-                placeholder="Search users..."
+                placeholder="Search users or paste a profile link..."
                 aria-label="Search users"
                 className="w-full h-full pl-9 pr-9 rounded-xl outline-none bg-transparent text-[13px]"
                 style={{ color: theme.text }}

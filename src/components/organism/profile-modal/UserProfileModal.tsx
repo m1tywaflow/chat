@@ -1,8 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Phone, Video, Link2, Check } from "lucide-react";
 import FullProfileView from "./Fullprofileview";
+import { createProfileLink } from "@/lib/profile-links";
+
+interface SharedProfileUser {
+    id: string;
+    username: string;
+    avatar?: string | null;
+    avatarBorder?: string | null;
+    avatarDecoration?: string | null;
+    bannerGradient?: string | null;
+    bannerIsImage?: boolean;
+    cardColor?: string | null;
+    gifts?: string[];
+    bio?: string | null;
+}
 
 export default function UserProfileModal({
     user,
@@ -10,19 +24,28 @@ export default function UserProfileModal({
     onWrite,
     onCall,
 }: {
-    user: any;
+    user: SharedProfileUser;
     onClose: () => void;
     onWrite: () => void;
     onCall?: (kind: "audio" | "video") => void;
 }) {
     const [copied, setCopied] = useState(false);
+    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => () => {
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    }, []);
 
     const copyLink = async () => {
-        await navigator.clipboard.writeText(
-            `${window.location.origin}/u/${user.username}`
-        );
+        const link = createProfileLink(user.username ?? "");
+        if (!link) return;
+        await navigator.clipboard.writeText(link);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => {
+            setCopied(false);
+            copiedTimerRef.current = null;
+        }, 1500);
     };
 
     const btn =
@@ -39,7 +62,7 @@ export default function UserProfileModal({
             bannerIsImage={Boolean(user.bannerIsImage)}
             cardColor={user.cardColor ?? "#0a0913"}
             gifts={user.gifts ?? []}
-            bio={user.bio}
+            bio={user.bio ?? undefined}
             actions={
                 <>
                     <button type="button" onClick={onWrite} className={btn}>

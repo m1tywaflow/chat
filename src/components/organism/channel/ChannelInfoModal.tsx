@@ -219,6 +219,7 @@ export default function ChannelInfoModal({
         @keyframes cimIn { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
         .cim-row { transition: background-color 0.15s, transform 0.1s; }
         .cim-row:active { transform: scale(0.99); }
+        @media (prefers-reduced-motion: reduce) { .cim-modal { animation: none; } .cim-row, .cim-avatar { transition: none; } }
       `}</style>
 
       <div
@@ -226,7 +227,10 @@ export default function ChannelInfoModal({
         onClick={onClose}
       >
         <div
-          className={`cim-modal w-[380px] max-h-[85vh] flex flex-col rounded-3xl ${GLASS_PANEL} overflow-hidden relative`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${channel.name} channel information`}
+          className={`cim-modal w-[min(356px,calc(100vw-32px))] max-h-[88vh] flex flex-col rounded-[26px] ${GLASS_PANEL} overflow-hidden relative`}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
@@ -236,6 +240,7 @@ export default function ChannelInfoModal({
 
           {view === "settings" && (
             <button
+                type="button"
               onClick={closeSettings}
               className={`absolute top-3 left-3 z-20 w-8 h-8 flex items-center justify-center rounded-full ${GLASS_SURFACE} text-zinc-400 hover:text-white hover:bg-white/[0.1] transition-colors cursor-pointer`}
             >
@@ -245,7 +250,9 @@ export default function ChannelInfoModal({
 
           {view === "info" && (
             <button
+                type="button"
               onClick={onClose}
+                aria-label="Close channel information"
               className={`absolute top-3 right-3 z-20 w-8 h-8 flex items-center justify-center rounded-full ${GLASS_SURFACE} text-zinc-400 hover:text-white hover:bg-white/[0.1] transition-colors cursor-pointer`}
             >
               <X size={15} />
@@ -254,10 +261,9 @@ export default function ChannelInfoModal({
 
           {view === "info" && (
             <>
-              {/* header */}
-              <div className="relative z-10 flex flex-col items-center gap-4 pt-8 pb-5 px-6 border-b border-white/[0.08]">
+              <div className="relative z-10 flex flex-col items-center px-5 pt-7 pb-5 border-b border-white/[0.08]">
                 <div
-                  className="w-20 h-20 rounded-full overflow-hidden bg-[#1e2a3a] ring-2 ring-[#7c5cff]/25 flex items-center justify-center shrink-0 cim-avatar text-[#a893ff] text-2xl font-semibold"
+                  className="w-[76px] h-[76px] rounded-full overflow-hidden bg-[#1e2a3a] ring-2 ring-[#a893ff]/30 shadow-[0_10px_28px_rgba(70,45,180,0.22)] flex items-center justify-center shrink-0 cim-avatar text-[#c2b4ff] text-2xl font-semibold"
                   onClick={() =>
                     channel.avatarUrl && setZoomUrl(channel.avatarUrl)
                   }
@@ -273,118 +279,103 @@ export default function ChannelInfoModal({
                   )}
                 </div>
 
-                <div className="flex flex-col pt-1 min-w-0">
-                  <div className="flex items-center gap-1.5 text-[17px] font-bold text-white leading-tight truncate">
-                    {channel.name}
+                <div className="mt-3 flex max-w-full flex-col items-center min-w-0">
+                  <div className="flex max-w-full items-center gap-1.5 text-[18px] font-semibold tracking-[-0.02em] text-white leading-tight">
+                    <span className="truncate">{channel.name}</span>
                     <Megaphone size={13} className="text-[#a893ff] shrink-0" />
                   </div>
-                  <p className="text-[12.5px] text-zinc-500 mt-1">
+                  <p className="text-[12.5px] text-zinc-500 mt-1.5">
                     {channel.subscriberCount} subscriber
                     {channel.subscriberCount === 1 ? "" : "s"}
                   </p>
                 </div>
               </div>
 
-              {/* body */}
-              <div className="cim-scroll relative z-10 flex-1 overflow-y-auto">
+              <div className="cim-scroll relative z-10 flex-1 overflow-y-auto p-3">
                 {channel.description && (
-                  <div className="w-full flex items-start gap-3 px-6 py-3.5 border-b border-white/[0.08]">
+                  <div className={`mb-2 flex items-start gap-3 rounded-2xl px-3.5 py-3.5 ${GLASS_SURFACE}`}>
                     <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${GLASS_SURFACE}`}
+                      className="mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-blue-400/10 text-blue-300"
                     >
-                      <Info size={16} className="text-blue-400" />
+                      <Info size={15} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-[13.5px] text-white whitespace-pre-wrap break-words leading-relaxed">
+                      <div className="text-[13px] text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
                         {renderDescription(channel.description)}
                       </div>
-                      <div className="text-[12px] text-zinc-600 mt-1">
+                      <div className="text-[11px] font-medium tracking-[0.01em] text-zinc-500 mt-1.5">
                         Description
                       </div>
                     </div>
                   </div>
                 )}
 
-                <button
-                  onClick={() => setView("subscribers")}
-                  className="cim-row w-full flex items-center gap-3 px-6 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left border-b border-white/[0.08]"
-                >
-                  <div
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${GLASS_SURFACE}`}
-                  >
-                    <Users size={16} className="text-[#a893ff]" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13.5px] font-medium text-white">
-                      Subscribers
-                    </div>
-                    <div className="text-[12px] text-zinc-500">
-                      {channel.subscriberCount} subscriber
-                      {channel.subscriberCount === 1 ? "" : "s"}
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-zinc-600 shrink-0" />
-                </button>
-
-                <button
-                  onClick={() => setShowMedia(true)}
-                  className={`cim-row w-full flex items-center gap-3 px-6 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left ${isOwner ? "border-b border-white/[0.08]" : ""
-                    }`}
-                >
-                  <div
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${GLASS_SURFACE}`}
-                  >
-                    <ImageIcon size={16} className="text-pink-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13.5px] font-medium text-white">
-                      Media
-                    </div>
-                    <div className="text-[12px] text-zinc-500">
-                      Media gallery
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-zinc-600 shrink-0" />
-                </button>
-
-                {isOwner && (
+                <div className={`overflow-hidden rounded-2xl ${GLASS_SURFACE}`}>
                   <button
-                    onClick={openSettings}
-                    className="cim-row w-full flex items-center gap-3 px-6 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left"
+                    type="button"
+                    onClick={() => setView("subscribers")}
+                    className="cim-row w-full flex items-center gap-3 px-3.5 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left border-b border-white/[0.07]"
                   >
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${GLASS_SURFACE}`}
-                    >
-                      <Settings size={16} className="text-zinc-300" />
+                    <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-[#7c5cff]/10">
+                      <Users size={16} className="text-[#b5a2ff]" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-[13.5px] font-medium text-white">
-                        Settings
-                      </div>
+                      <div className="text-[13.5px] font-medium text-white">Subscribers</div>
                       <div className="text-[12px] text-zinc-500">
-                        Change name, photo and description
+                        {channel.subscriberCount} subscriber{channel.subscriberCount === 1 ? "" : "s"}
                       </div>
                     </div>
-                    <ChevronRight
-                      size={16}
-                      className="text-zinc-600 shrink-0"
-                    />
+                    <ChevronRight size={16} className="text-zinc-600 shrink-0" />
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowMedia(true)}
+                    className={`cim-row w-full flex items-center gap-3 px-3.5 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left ${isOwner ? "border-b border-white/[0.07]" : ""}`}
+                  >
+                    <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-pink-400/10">
+                      <ImageIcon size={16} className="text-pink-300" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13.5px] font-medium text-white">Media</div>
+                      <div className="text-[12px] text-zinc-500">Media gallery</div>
+                    </div>
+                    <ChevronRight size={16} className="text-zinc-600 shrink-0" />
+                  </button>
+
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={openSettings}
+                      className="cim-row w-full flex items-center gap-3 px-3.5 py-3.5 hover:bg-white/[0.05] cursor-pointer text-left"
+                    >
+                      <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-white/[0.06]">
+                        <Settings size={16} className="text-zinc-300" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13.5px] font-medium text-white">Settings</div>
+                        <div className="text-[12px] text-zinc-500">Name, photo and description</div>
+                      </div>
+                      <ChevronRight size={16} className="text-zinc-600 shrink-0" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* footer action */}
-              <div className="relative z-10 flex-none border-t border-white/[0.08] p-3">
+              <div className="relative z-10 flex-none border-t border-white/[0.08] px-3 pt-2.5 pb-3">
                 {isOwner ? (
                   <button
+                    type="button"
                     onClick={onRequestDelete}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/[0.16] border border-red-500/20 text-[13px] font-semibold text-red-400 transition-colors cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[12.5px] font-medium text-zinc-500 hover:text-red-300 hover:bg-red-500/[0.08] transition-colors cursor-pointer"
                   >
                     <Trash2 size={15} />
                     Delete channel
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={onToggleSub}
                     className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border text-[13px] font-semibold transition-colors cursor-pointer ${isSub
                       ? "bg-red-500/10 hover:bg-red-500/[0.16] border-red-500/20 text-red-400"

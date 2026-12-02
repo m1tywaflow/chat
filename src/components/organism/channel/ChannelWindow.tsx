@@ -14,11 +14,13 @@ import { Channel, ChannelPost, ChannelPinnedItem } from "@/types/channel";
 import {
   subscribeToChannelDoc,
   subscribeToChannelPosts,
+  loadOlderChannelPosts,
   createChannelPost,
   togglePostReaction,
   checkIsSubscribed,
   subscribeToChannel,
   unsubscribeFromChannel,
+  deleteChannel,
   deleteChannelPost,
   deleteChannelPosts,
   updateChannelPostText,
@@ -53,7 +55,7 @@ import { disintegrate } from "@/lib/disintegrate";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
-import { doc, updateDoc } from "firebase/firestore";
+import { doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
@@ -83,6 +85,7 @@ const VIEW_DWELL_MS = 1000;
 const MENU_MARGIN = 8;
 const MAX_ANIMATED_DELETES = 4;
 const PRIORITY_TAIL = 8;
+const MAX_FRESH_IDS = 100;
 const EMPTY_POSTS: ChannelPost[] = [];
 const EMPTY_PINS: ChannelPinnedItem[] = [];
 const EMPTY_VOTES: NonNullable<ChannelPost["pollVotes"]> = {};
@@ -505,6 +508,8 @@ export default function ChannelWindow({
   const [channel, setChannel] = useState<Channel | null>(null);
   const [posts, setPosts] = useState<ChannelPost[]>([]);
   const [postsChannelId, setPostsChannelId] = useState<string | null>(null);
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [isLoadingOlderPosts, setIsLoadingOlderPosts] = useState(false);
   const [isSub, setIsSub] = useState(false);
   const [subscriptionChannelId, setSubscriptionChannelId] = useState<
     string | null
@@ -533,6 +538,7 @@ export default function ChannelWindow({
   const { store, selectionMode } = useMessageSelection();
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
   const knownPostIdsRef = useRef<Set<string>>(new Set());
   const hasReceivedPostsSnapshotRef = useRef(false);
@@ -549,6 +555,9 @@ export default function ChannelWindow({
   const isLoadingOlderRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
   const postsRef = useRef<ChannelPost[]>(EMPTY_POSTS);
+  const olderPostIdsRef = useRef<Set<string>>(new Set());
+  const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
+  const lastMarkedPostIdRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     postsRef.current = posts;
@@ -578,6 +587,12 @@ export default function ChannelWindow({
     setPollModalOpen(false);
     setShowScrollButton(false);
     setBulkDeleteIds(null);
+    setHasMorePosts(false);
+    setIsLoadingOlderPosts(false);
+    isLoadingOlderRef.current = false;
+    olderPostIdsRef.current = new Set();
+    preserveScrollRef.current = null;
+    lastMarkedPostIdRef.current = null;
     store.clear();
   }, [channelId, store]);
 
@@ -685,8 +700,9 @@ export default function ChannelWindow({
   }, [channelId]);
 
   useEffect(() => {
-    const unsub = subscribeToChannelPosts(channelId, (p) => {
+    const unsub = subscribeToChannelPosts(channelId, (p, hasMore) => {
       if (channelIdRef.current !== channelId) return;
+      setHasMorePosts(hasMore);
 
       const prevIds = knownPostIdsRef.current;
       const nextIds = new Set(p.map((post) => post.id));
@@ -702,15 +718,88 @@ export default function ChannelWindow({
           scrollIntentRef.current = "follow";
         }
         if (added.length) {
-          setFreshIds((prev) => new Set([...prev, ...added]));
+          setFreshIds((prev) => {
+            const next = new Set([...prev, ...added]);
+            while (next.size > MAX_FRESH_IDS) next.delete(next.values().next().value!);
+            return next;
+          });
         }
       }
 
-      setPosts((prev) => reusePosts(prev, p.slice().reverse()));
+      const latestPosts = p.slice().reverse();
+      setPosts((prev) => {
+        const olderPosts = prev.filter(
+          (post) => olderPostIdsRef.current.has(post.id) && !nextIds.has(post.id)
+        );
+        return reusePosts(prev, olderPosts.length ? [...olderPosts, ...latestPosts] : latestPosts);
+      });
       setPostsChannelId(channelId);
     });
     return () => unsub();
   }, [channelId]);
+
+  const loadOlderPosts = useCallback(async () => {
+    if (!channelId || isLoadingOlderRef.current || !hasMorePosts) return;
+    const oldestPost = postsRef.current[0];
+    if (!oldestPost) return;
+
+    isLoadingOlderRef.current = true;
+    setIsLoadingOlderPosts(true);
+    const container = scrollContainerRef.current;
+    preserveScrollRef.current = container
+      ? { height: container.scrollHeight, top: container.scrollTop }
+      : null;
+
+    try {
+      const { posts: older, hasMore } = await loadOlderChannelPosts(channelId, oldestPost);
+      if (channelIdRef.current !== channelId) return;
+      setHasMorePosts(hasMore);
+      if (older.length) {
+        setPosts((prev) => {
+          const knownIds = new Set(prev.map((post) => post.id));
+          const uniqueOlder = older.filter((post) => !knownIds.has(post.id));
+          uniqueOlder.forEach((post) => olderPostIdsRef.current.add(post.id));
+          return uniqueOlder.length ? [...uniqueOlder, ...prev] : prev;
+        });
+      } else {
+        preserveScrollRef.current = null;
+      }
+    } catch (error) {
+      preserveScrollRef.current = null;
+      console.error("Load older channel posts failed:", error);
+    } finally {
+      if (channelIdRef.current === channelId) {
+        isLoadingOlderRef.current = false;
+        setIsLoadingOlderPosts(false);
+      }
+    }
+  }, [channelId, hasMorePosts]);
+
+  useLayoutEffect(() => {
+    loadOlderRef.current = loadOlderPosts;
+  }, [loadOlderPosts]);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    const target = topSentinelRef.current;
+    if (!root || !target || !hasMorePosts) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void loadOlderRef.current();
+      },
+      { root, rootMargin: "200px 0px 0px 0px" }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [channelId, hasMorePosts, posts.length]);
+
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    const preserved = preserveScrollRef.current;
+    if (!container || !preserved) return;
+    container.scrollTop = container.scrollHeight - preserved.height + preserved.top;
+    preserveScrollRef.current = null;
+  }, [posts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -732,23 +821,13 @@ export default function ChannelWindow({
     };
   }, [channelId, myUid]);
 
-  const unreadCount =
-    channel && channel.id === channelId
-      ? (channel as Channel & { unreadCounts?: Record<string, number> })
-        .unreadCounts?.[myUid] ?? 0
-      : 0;
-
   useEffect(() => {
-    if (
-      !channelId ||
-      !myUid ||
-      !isWindowVisible ||
-      postsChannelId !== channelId ||
-      unreadCount <= 0
-    )
-      return;
+    const newestPostId = posts[posts.length - 1]?.id;
+    if (!channelId || !myUid || !isWindowVisible || postsChannelId !== channelId || !newestPostId) return;
+    if (lastMarkedPostIdRef.current === newestPostId) return;
+    lastMarkedPostIdRef.current = newestPostId;
     markChannelAsRead(channelId, myUid).catch(() => { });
-  }, [channelId, myUid, isWindowVisible, postsChannelId, unreadCount]);
+  }, [channelId, myUid, isWindowVisible, posts, postsChannelId]);
 
   useEffect(() => {
     if (!pickerOpenId && !reactionPickerOpenId) return;
@@ -1032,9 +1111,7 @@ export default function ChannelWindow({
   async function confirmDeleteChannel() {
     if (!channelId) return;
     try {
-      await updateDoc(doc(db, "channels", channelId), {
-        [`deleted.${myUid}`]: true,
-      });
+      await deleteChannel(channelId);
       useChannelStore.getState().setActiveChannel(null);
     } catch (err) {
       console.error("Delete channel failed:", err);
@@ -1104,7 +1181,7 @@ export default function ChannelWindow({
     goNewer,
   } = useMessageSearch({
     messages: searchablePosts,
-    hasMore: false,
+    hasMore: hasMorePosts,
     isLoadingOlderRef,
     loadOlderRef,
     scrollToMessage: scrollToPost,
@@ -1299,6 +1376,12 @@ export default function ChannelWindow({
         onScroll={handleScroll}
         className="chat-scroll relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4"
       >
+          <div ref={topSentinelRef} className="h-px" aria-hidden />
+          {isLoadingOlderPosts && (
+            <div className="py-2 text-center text-xs text-zinc-500">
+              Loading earlier posts…
+            </div>
+          )}
         <div className="flex flex-col gap-3">
           <PostRows
             rows={rows}
