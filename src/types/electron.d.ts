@@ -52,7 +52,9 @@ declare global {
 
       notifyToastCountChanged: (count: number) => void;
 
-      onWindowVisibilityChange: (callback: (visible: boolean) => void) => void;
+      onWindowVisibilityChange: (
+        callback: (visible: boolean) => void
+      ) => () => void;
 
       // Window controls
       minimizeWindow: () => void;

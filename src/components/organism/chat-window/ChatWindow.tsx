@@ -2620,6 +2620,7 @@ export default function ChatWindow() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
+  const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
 
   const { store, selectionMode } = useMessageSelection();
 
@@ -2653,6 +2654,8 @@ export default function ChatWindow() {
   const callBusyRef = useRef(false);
   const scrollLockedRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
+  const copiedIdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scrollLocked = Boolean(msgMenu) || Boolean(pickerOpenId);
   const isSaved = !!chatId && !!myUid && chatId === getSavedChatId(myUid);
@@ -2699,6 +2702,8 @@ export default function ChatWindow() {
   useEffect(() => {
     return () => {
       pendingRef.current.forEach(revokeBlob);
+      if (copiedIdTimeoutRef.current) clearTimeout(copiedIdTimeoutRef.current);
+      if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
     };
   }, []);
 
@@ -2725,6 +2730,7 @@ export default function ChatWindow() {
     scrollIntentRef.current = null;
     setHasMoreMessages(false);
     setIsLoadingOlder(false);
+    setIsInitialLoadComplete(false);
     isLoadingOlderRef.current = false;
     olderMessageIdsRef.current = new Set();
     readReceiptIdsRef.current = new Set();
@@ -2757,6 +2763,7 @@ export default function ChatWindow() {
         if (isFirstLoadForThisChat) {
           scrollIntentRef.current = "initial";
           unreadComputedForChat.current = chatId;
+          setIsInitialLoadComplete(true);
           const firstUnread = msgs.find(
             (m) => m.senderId !== myUid && !(m.readBy || []).includes(myUid)
           );
@@ -2861,11 +2868,25 @@ export default function ChatWindow() {
   }, [chatId, myUid, markOpened]);
 
   useEffect(() => {
-    if (typeof window.electronAPI?.onWindowVisibilityChange === "function") {
-      window.electronAPI.onWindowVisibilityChange((visible: boolean) => {
-        useWindowVisibilityStore.getState().setVisible(visible);
-      });
+    const setVisibility = (visible: boolean) => {
+      useWindowVisibilityStore.getState().setVisible(visible);
+    };
+
+    const onDocumentVisibilityChange = () => setVisibility(!document.hidden);
+    document.addEventListener("visibilitychange", onDocumentVisibilityChange);
+    onDocumentVisibilityChange();
+
+    const unsubscribe = window.electronAPI?.onWindowVisibilityChange(setVisibility);
+    if (typeof unsubscribe === "function") {
+      return () => {
+        document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
+        unsubscribe();
+      };
     }
+
+    return () => {
+      document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
+    };
   }, []);
 
   const handleScroll = useCallback(() => {
@@ -2990,10 +3011,12 @@ export default function ChatWindow() {
     window.addEventListener("click", closePopups);
     window.addEventListener("keydown", handleKey);
     window.addEventListener("resize", closePopups);
+    window.addEventListener("scroll", closePopups, true);
     return () => {
       window.removeEventListener("click", closePopups);
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("resize", closePopups);
+      window.removeEventListener("scroll", closePopups, true);
     };
   }, [pickerOpenId, msgMenu]);
 
@@ -3159,7 +3182,11 @@ export default function ChatWindow() {
     el.classList.remove("highlight-flash");
     void el.offsetWidth;
     el.classList.add("highlight-flash");
-    setTimeout(() => el.classList.remove("highlight-flash"), 1500);
+    if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
+    highlightTimeoutRef.current = setTimeout(() => {
+      el.classList.remove("highlight-flash");
+      highlightTimeoutRef.current = null;
+    }, 1500);
   }, []);
 
   const submitEdit = useCallback(
@@ -3246,7 +3273,11 @@ export default function ChatWindow() {
     }
     setCopiedId(m.id);
     setMsgMenu(null);
-    setTimeout(() => setCopiedId(null), 1800);
+    if (copiedIdTimeoutRef.current) clearTimeout(copiedIdTimeoutRef.current);
+    copiedIdTimeoutRef.current = setTimeout(() => {
+      setCopiedId(null);
+      copiedIdTimeoutRef.current = null;
+    }, 1800);
   }, []);
 
   const otherUsername = otherUser?.username;
@@ -3588,7 +3619,7 @@ export default function ChatWindow() {
   }
 
   const showSavedHint =
-    isSaved && rows.length === 0 && unreadComputedForChat.current === chatId;
+    isSaved && rows.length === 0 && isInitialLoadComplete;
 
   const confirmCopy =
     confirm && !(confirm.kind === "chat" && isSaved)

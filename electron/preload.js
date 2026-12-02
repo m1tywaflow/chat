@@ -30,9 +30,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
 
   onWindowVisibilityChange(callback) {
-    ipcRenderer.on("window-visibility-changed", (_, visible) => {
+    const listener = (_, visible) => {
       callback(visible);
-    });
+    };
+    ipcRenderer.on("window-visibility-changed", listener);
+
+    return () => {
+      ipcRenderer.removeListener("window-visibility-changed", listener);
+    };
   },
 
   minimizeWindow() {

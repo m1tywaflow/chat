@@ -145,7 +145,7 @@ export default function SideBar() {
 
   useEffect(() => {
     if (typeof window.electronAPI?.onWindowVisibilityChange === "function") {
-      window.electronAPI.onWindowVisibilityChange((visible) => {
+      return window.electronAPI.onWindowVisibilityChange((visible) => {
         useWindowVisibilityStore.getState().setVisible(visible);
       });
     } else {
