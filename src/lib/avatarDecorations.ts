@@ -52,12 +52,12 @@ export const AVATAR_DECORATIONS: {
   {
     id: "white-skulls",
     label: "Skulls",
-    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1791659704/discord_avatar_decoration_animated_1791659558278-ezgif.com-remove-background_offleg.gif",
+    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1796256313/discord_avatar_decoration_animated_1791659558278-ezgif.com-remove-background_offleg_ge0ijz.gif",
   },
   {
     id: "katana",
     label: "Katana",
-    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1796255841/discord_avatar_decoration_animated_1791659964458-ezgif.com-remove-background_wue2dz_2_vkcoaw.gif",
+    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1791660135/discord_avatar_decoration_animated_1791659964458-ezgif.com-remove-background_wue2dz.gif",
     blendMode: "screen",
   },
 ];
