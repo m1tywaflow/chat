@@ -472,8 +472,9 @@ function AccordionSection({
         </p>
         <ChevronDown
           size={13}
-          className={`text-white/30 transition-transform duration-150 ${open ? "rotate-180" : ""
-            }`}
+          className={`text-white/30 transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
         />
       </button>
       <div className="pm-acc" data-open={open}>
@@ -534,7 +535,9 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
   );
   const [showFullProfile, setShowFullProfile] = useState(false);
   const [profileLinkCopied, setProfileLinkCopied] = useState(false);
-  const profileLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const profileLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [ownedChannel, setOwnedChannel] = useState<{
     id: string;
     name: string;
@@ -549,14 +552,15 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
   const targetUid = userId ?? currentUser?.uid;
   const isOwnProfile = !userId || userId === currentUser?.uid;
 
-  useEffect(() => () => {
-    if (profileLinkTimerRef.current) clearTimeout(profileLinkTimerRef.current);
-  }, []);
-
-  const validGifts = useMemo(
-    () => gifts.filter((id) => !!GIFTS[id]),
-    [gifts]
+  useEffect(
+    () => () => {
+      if (profileLinkTimerRef.current)
+        clearTimeout(profileLinkTimerRef.current);
+    },
+    []
   );
+
+  const validGifts = useMemo(() => gifts.filter((id) => !!GIFTS[id]), [gifts]);
   const orderedGifts = useMemo(() => {
     if (!featuredGift || !validGifts.includes(featuredGift)) {
       return validGifts;
@@ -570,7 +574,8 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
     try {
       await navigator.clipboard.writeText(link);
       setProfileLinkCopied(true);
-      if (profileLinkTimerRef.current) clearTimeout(profileLinkTimerRef.current);
+      if (profileLinkTimerRef.current)
+        clearTimeout(profileLinkTimerRef.current);
       profileLinkTimerRef.current = setTimeout(() => {
         setProfileLinkCopied(false);
         profileLinkTimerRef.current = null;
@@ -585,9 +590,9 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
     const t = auth.currentUser?.metadata.creationTime;
     return t
       ? new Date(t).toLocaleDateString("en-US", {
-        month: "long",
-        year: "numeric",
-      })
+          month: "long",
+          year: "numeric",
+        })
       : "";
   }, [userId]);
 
@@ -638,11 +643,11 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
       setOwnedChannel(
         ch
           ? {
-            id: ch.id,
-            name: ch.name,
-            avatarUrl: ch.avatarUrl,
-            subscriberCount: ch.subscriberCount,
-          }
+              id: ch.id,
+              name: ch.name,
+              avatarUrl: ch.avatarUrl,
+              subscriberCount: ch.subscriberCount,
+            }
           : null
       );
     });
@@ -856,8 +861,8 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
 
   const activeDecoBlend = activeDecoration
     ? (DECO_BY_URL.get(activeDecoration)?.blendMode as
-      | CSSProperties["mixBlendMode"]
-      | undefined)
+        | CSSProperties["mixBlendMode"]
+        | undefined)
     : undefined;
 
   const featured = featuredGift ? GIFTS[featuredGift] : null;
@@ -986,9 +991,9 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                   fetchPriority="high"
                   className="absolute pointer-events-none select-none"
                   style={{
-                    width: 152,
-                    height: 152,
-                    top: "50%",
+                    width: 118,
+                    height: 118,
+                    top: "49%",
                     left: "50%",
                     transform: "translate(-50%, -50%)",
                     objectFit: "contain",
@@ -1111,12 +1116,20 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                 <button
                   type="button"
                   onClick={copyProfileLink}
-                  aria-label={profileLinkCopied ? "Profile link copied" : "Copy profile link"}
+                  aria-label={
+                    profileLinkCopied
+                      ? "Profile link copied"
+                      : "Copy profile link"
+                  }
                   title={profileLinkCopied ? "Copied" : "Copy profile link"}
                   className="flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-white/35 hover:bg-white/[0.06] hover:text-white/65 transition-colors"
                 >
                   <span>{profileLinkCopied ? "Copied" : `@${username}`}</span>
-                  {profileLinkCopied ? <Check size={11} /> : <Link2 size={11} />}
+                  {profileLinkCopied ? (
+                    <Check size={11} />
+                  ) : (
+                    <Link2 size={11} />
+                  )}
                 </button>
               )}
               {(joined || badges.length > 0) && (
@@ -1126,7 +1139,10 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                     const badgeData = BADGE_BY_ID.get(badgeId);
                     if (!badgeData) return null;
                     return (
-                      <span key={badgeData.id} className="flex items-center gap-1 text-white/50">
+                      <span
+                        key={badgeData.id}
+                        className="flex items-center gap-1 text-white/50"
+                      >
                         {badgeData.url && (
                           <img
                             src={badgeData.url}
@@ -1181,14 +1197,15 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                     {ownedChannel.subscriberCount} subscribers
                   </div>
                 </div>
-                <ChevronRight size={16} className="shrink-0 text-white/25 group-hover:text-white/60 transition-colors" />
+                <ChevronRight
+                  size={16}
+                  className="shrink-0 text-white/25 group-hover:text-white/60 transition-colors"
+                />
               </button>
             )}
 
             {editing ? (
               <div className="w-full flex flex-col gap-1.5 mb-5">
-
-
                 <AccordionSection
                   label="Banner"
                   badge={
@@ -1197,15 +1214,18 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                       style={
                         bannerLocalPreview
                           ? {
-                            backgroundImage: `url(${bannerLocalPreview})`,
-                            backgroundSize: "cover",
-                          }
-                          : draftBannerIsImage
-                            ? {
-                              backgroundImage: `url(${fullSrc(draftBanner, 32)})`,
+                              backgroundImage: `url(${bannerLocalPreview})`,
                               backgroundSize: "cover",
                             }
-                            : { background: draftBanner }
+                          : draftBannerIsImage
+                          ? {
+                              backgroundImage: `url(${fullSrc(
+                                draftBanner,
+                                32
+                              )})`,
+                              backgroundSize: "cover",
+                            }
+                          : { background: draftBanner }
                       }
                     />
                   }
@@ -1225,8 +1245,8 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                           background: p.value,
                           outline:
                             !draftBannerIsImage &&
-                              !bannerLocalPreview &&
-                              draftBanner === p.value
+                            !bannerLocalPreview &&
+                            draftBanner === p.value
                               ? `2px solid ${ACCENT}`
                               : "2px solid transparent",
                           outlineOffset: "2px",
@@ -1443,16 +1463,17 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                       </span>
                     </div>
                     <div
-                      className={`pm-gifts-scroll grid grid-cols-2 gap-3 ${orderedGifts.length > 4
-                        ? "max-h-[318px] overflow-y-auto scroll-smooth snap-y snap-mandatory pr-1"
-                        : ""
-                        }`}
+                      className={`pm-gifts-scroll grid grid-cols-2 gap-3 ${
+                        orderedGifts.length > 4
+                          ? "max-h-[318px] overflow-y-auto scroll-smooth snap-y snap-mandatory pr-1"
+                          : ""
+                      }`}
                       style={
                         orderedGifts.length > 4
                           ? {
-                            scrollbarWidth: "thin",
-                            scrollbarColor: `${ACCENT}55 transparent`,
-                          }
+                              scrollbarWidth: "thin",
+                              scrollbarColor: `${ACCENT}55 transparent`,
+                            }
                           : undefined
                       }
                     >

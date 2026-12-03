@@ -40,7 +40,7 @@ export const AVATAR_DECORATIONS: {
   {
     id: "melody-pink",
     label: "Melody Pink",
-    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1782684057/ChatGPT_Image_29_%D0%B8%D1%8E%D0%BD._2026_%D0%B3._00_01_44_xef0mo.png",
+    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1796256911/ChatGPT_Image_29_%D0%B8%D1%8E%D0%BD._2026_%D0%B3._00_01_44_xef0mo_z3qgq8.png",
     // blendMode: "multiply",
   },
   {
@@ -52,7 +52,7 @@ export const AVATAR_DECORATIONS: {
   {
     id: "white-skulls",
     label: "Skulls",
-    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1796256313/discord_avatar_decoration_animated_1791659558278-ezgif.com-remove-background_offleg_ge0ijz.gif",
+    url: "https://res.cloudinary.com/dgylh67ms/image/upload/v1791659704/discord_avatar_decoration_animated_1791659558278-ezgif.com-remove-background_offleg.gif",
   },
   {
     id: "katana",

@@ -91,18 +91,18 @@ function layoutGifts(ids: string[]): GiftItem[] {
     n <= 8
       ? [{ count: n, radius: 135, size: 58, offset: 0, depth: 30 }]
       : (() => {
-        const outer = Math.ceil(n * 0.6);
-        return [
-          { count: outer, radius: 152, size: 46, offset: 0, depth: 32 },
-          {
-            count: n - outer,
-            radius: 98,
-            size: 40,
-            offset: Math.PI / outer,
-            depth: 18,
-          },
-        ];
-      })();
+          const outer = Math.ceil(n * 0.6);
+          return [
+            { count: outer, radius: 152, size: 46, offset: 0, depth: 32 },
+            {
+              count: n - outer,
+              radius: 98,
+              size: 40,
+              offset: Math.PI / outer,
+              depth: 18,
+            },
+          ];
+        })();
 
   const out: GiftItem[] = [];
   let cursor = 0;
@@ -160,8 +160,9 @@ const GiftButton = memo(function GiftButton({
           height: size,
           left: `calc(50% + ${item.x}px - ${size / 2}px)`,
           top: `calc(50% + ${item.y}px - ${size / 2}px)`,
-          animation: `${item.variant} ${item.duration}s ease-in-out infinite ${item.reverse ? "alternate-reverse" : "alternate"
-            }`,
+          animation: `${item.variant} ${item.duration}s ease-in-out infinite ${
+            item.reverse ? "alternate-reverse" : "alternate"
+          }`,
           animationDelay: `${item.delay}s`,
         }}
       >
@@ -326,10 +327,10 @@ export default function FullProfileView({
     () =>
       bannerIsImage
         ? {
-          backgroundImage: `url(${bannerGradient})`,
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-        }
+            backgroundImage: `url(${bannerGradient})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }
         : { background: bannerGradient },
     [bannerIsImage, bannerGradient]
   );
@@ -423,8 +424,8 @@ export default function FullProfileView({
                       decoding="async"
                       className="absolute select-none"
                       style={{
-                        width: 220,
-                        height: 220,
+                        width: 180,
+                        height: 180,
                         top: "50%",
                         left: "50%",
                         transform: "translate(-50%, -50%)",
@@ -516,7 +517,9 @@ export default function FullProfileView({
                     ))}
                   </div>
                 ) : (
-                  <span className="text-[11px] text-white/35">No gifts yet</span>
+                  <span className="text-[11px] text-white/35">
+                    No gifts yet
+                  </span>
                 )}
 
                 {actions && (
