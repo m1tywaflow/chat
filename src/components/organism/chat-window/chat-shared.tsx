@@ -130,9 +130,9 @@ export const RichText = memo(function RichText({
                     }
                     const cloud = cloudSticker(match[1]);
                     if (cloud && cloud.format !== "webm") {
-                        const size = variant === "large" ? 112 : 24;
+                        const size = variant === "large" ? 144 : 24;
                         return <Image key={i} src={cloud.url} alt={cloud.label} width={size} height={size}
-                            className={variant === "large" ? "inline-block h-28 w-28 object-contain" : "inline-block h-6 w-6 object-contain align-text-bottom"} unoptimized />;
+                            className={variant === "large" ? "inline-block size-36 max-w-full object-contain" : "inline-block h-6 w-6 object-contain align-text-bottom"} unoptimized />;
                     }
                     if (cloud) {
                         return (
@@ -141,7 +141,7 @@ export const RichText = memo(function RichText({
                                 src={cloud.url}
                                 label={cloud.label}
                                 className={variant === "large"
-                                    ? "inline-block w-28 h-28 object-contain"
+                                    ? "inline-block size-36 max-w-full object-contain"
                                     : "inline-block align-text-bottom w-6 h-6 object-contain mx-0.5"}
                             />
                         );
@@ -153,7 +153,9 @@ export const RichText = memo(function RichText({
                                 key={i}
                                 src={custom.url}
                                 alt={custom.id}
-                                className="inline-block w-28 h-28 object-contain"
+                                loading="lazy"
+                                decoding="async"
+                                className="inline-block size-36 max-w-full object-contain"
                             />
                         ) : (
                             <img

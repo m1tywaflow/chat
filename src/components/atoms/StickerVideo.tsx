@@ -2,6 +2,23 @@
 
 import { useEffect, useRef } from "react";
 
+let playbackObserver: IntersectionObserver | undefined;
+
+function observePlayback() {
+    playbackObserver ??= new IntersectionObserver((entries) => {
+        for (const { target, isIntersecting } of entries) {
+            const video = target as HTMLVideoElement;
+            if (!video.isConnected) continue;
+            if (isIntersecting) {
+                void video.play().catch(() => {});
+            } else {
+                video.pause();
+            }
+        }
+    });
+    return playbackObserver;
+}
+
 export default function StickerVideo({
     src,
     label,
@@ -17,16 +34,10 @@ export default function StickerVideo({
         const video = videoRef.current;
         if (!video) return;
 
-        const observer = new IntersectionObserver(([entry]) => {
-            if (entry.isIntersecting) {
-                void video.play().catch(() => {});
-            } else {
-                video.pause();
-            }
-        });
+        const observer = observePlayback();
         observer.observe(video);
         return () => {
-            observer.disconnect();
+            observer.unobserve(video);
             video.pause();
         };
     }, [src]);

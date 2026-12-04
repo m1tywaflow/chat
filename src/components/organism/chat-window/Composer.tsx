@@ -676,7 +676,6 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
 
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const emojiPanelRef = useRef<HTMLDivElement | null>(null);
     const caretRef = useRef(0);
     const previewUrlRef = useRef<string | null>(null);
     const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -824,26 +823,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
         el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
     }, [text]);
 
-    useEffect(() => {
-        if (!emojiOpen) return;
-        const handleClick = (e: MouseEvent) => {
-            if (
-                emojiPanelRef.current &&
-                !emojiPanelRef.current.contains(e.target as Node)
-            ) {
-                setEmojiOpen(false);
-            }
-        };
-        const handleKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") setEmojiOpen(false);
-        };
-        window.addEventListener("click", handleClick);
-        window.addEventListener("keydown", handleKey);
-        return () => {
-            window.removeEventListener("click", handleClick);
-            window.removeEventListener("keydown", handleKey);
-        };
-    }, [emojiOpen]);
+    const closeEmojiPanel = useCallback(() => setEmojiOpen(false), []);
 
     const handleChange = useCallback(
         (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -906,7 +886,6 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
     const canSend = text.trim().length > 0 || !!file;
 
     function sendSticker(token: string) {
-        setEmojiOpen(false);
         onSend({ text: token, file: null, previewUrl: null, isVideo: false });
     }
 
@@ -1008,21 +987,6 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                         >
                             <Paperclip size={18} />
                         </button>
-
-                        <div className="relative shrink-0" ref={emojiPanelRef}>
-                            <button
-                                type="button"
-                                onClick={() => setEmojiOpen((v) => !v)}
-                                title="Emoji & stickers"
-                                aria-label="Emoji and stickers"
-                                aria-expanded={emojiOpen}
-                                className="w-7 h-7 flex items-center justify-center rounded-xl text-zinc-500 hover:text-[#a893ff] hover:bg-[#7c5cff]/10 transition-all hover:scale-105 active:scale-95"
-                            >
-                                <Smile size={18} />
-                            </button>
-                            {emojiOpen && <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} />}
-                        </div>
-
                         <textarea
                             ref={inputRef}
                             rows={1}
@@ -1038,6 +1002,17 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                             className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
                             style={TEXTAREA_STYLE}
                         />
+                        <button
+                            type="button"
+                            onClick={() => setEmojiOpen((open) => !open)}
+                            title="Emoji & stickers"
+                            aria-label="Emoji and stickers"
+                            aria-expanded={emojiOpen}
+                            className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-xl text-zinc-500 hover:bg-[#7c5cff]/10 hover:text-[#a893ff] aria-expanded:bg-[#7c5cff]/15 aria-expanded:text-[#a893ff]"
+                        >
+                            <Smile size={18} />
+                        </button>
+                        {emojiOpen && <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} onClose={closeEmojiPanel} />}
                     </div>
                 </div>
 

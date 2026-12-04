@@ -150,3 +150,14 @@ header {
 .nexo-window-controls button.close:active {
   background: #c52d3e;
 }
+.msg-row .sticker-dots:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (hover: none) {
+  .msg-row .sticker-dots {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

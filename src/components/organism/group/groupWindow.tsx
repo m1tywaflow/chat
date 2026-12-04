@@ -67,6 +67,7 @@ import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import SmoothImage from "@/components/UI/SmoothImage";
 import GroupComposer, { GroupComposerHandle } from "./GroupComposer";
+import ChatStickerLayout from "../chat-window/ChatStickerLayout";
 import GroupMessageRow from "./GroupMessageRow";
 import GroupSearchBar from "./GroupSearchBar";
 import SelectableShell from "./SelectableShell";
@@ -1509,6 +1510,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         onCreate={handleCreatePoll}
       />
 
+      <ChatStickerLayout>
       <div
         className="relative flex flex-col w-full h-full overflow-hidden"
         style={{
@@ -1850,6 +1852,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
           scrollIntentRef={scrollIntentRef}
         />
       </div>
+      </ChatStickerLayout>
 
       {forwardData && myUid && (
         <ForwardPicker

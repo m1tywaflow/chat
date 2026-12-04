@@ -1,56 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { STARTER_STICKERS } from "@/lib/stickers";
+import { StickerPanelHost } from "./ChatStickerLayout";
 
 const TEXT_EMOJIS = (
     "😀 😁 😂 🤣 😊 😉 😍 🥰 😘 😎 🤔 🤨 😐 🙄 😏 😴 😢 😭 😡 🤯 🥳 🤗 😅 🙃 " +
     "👍 👎 👏 🙏 💪 🤝 👀 🔥 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🎉 💯 ☕ 🍕 🎮 🚀"
 ).split(" ");
 
-const tabClass = "flex-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-white aria-pressed:bg-[#7c5cff]/20 aria-pressed:text-white";
+const tabClass = "flex-1 cursor-pointer rounded-xl px-2 py-2 text-sm font-medium opacity-70 hover:opacity-100 aria-pressed:bg-[#7c5cff]/20 aria-pressed:opacity-100";
 const CloudStickerPacks = dynamic(() => import("./CloudStickerPacks"));
+const SavedStickerShelf = dynamic(() => import("./SavedStickerShelf"));
 
 export default function EmojiPanel({
     onPick,
     onSticker,
+    onClose,
 }: {
     onPick: (token: string) => void;
     onSticker: (token: string) => void;
+    onClose: () => void;
 }) {
+    const host = useContext(StickerPanelHost);
     const [showStickers, setShowStickers] = useState(false);
     const [communityOpen, setCommunityOpen] = useState(false);
+    const [collectionRevision, setCollectionRevision] = useState(0);
 
-    const picker = (
-        <div
-            className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
+    useEffect(() => {
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", handleEscape);
+        return () => window.removeEventListener("keydown", handleEscape);
+    }, [onClose]);
+
+    if (!host) return null;
+
+    return createPortal(
+        <aside
+            aria-label="Emoji and stickers panel"
+            className="flex max-h-[min(48dvh,360px)] min-h-0 flex-col overflow-hidden rounded-2xl border border-current/10 bg-[var(--color-sidebar-bg,#0d0b17)] text-[var(--color-text,#fff)] shadow-xl shadow-black/35 @[760px]/sticker-layout:h-full @[760px]/sticker-layout:max-h-none @[760px]/sticker-layout:rounded-none @[760px]/sticker-layout:border-y-0 @[760px]/sticker-layout:border-r-0 @[760px]/sticker-layout:shadow-none"
             onClick={(e) => e.stopPropagation()}
         >
-            <div className="mb-3 flex gap-1">
+            <div className="flex shrink-0 items-center gap-1 border-b border-current/10 p-2.5">
                 <button type="button" aria-pressed={!showStickers} onClick={() => setShowStickers(false)} className={tabClass}>
                     Emoji
                 </button>
                 <button type="button" aria-pressed={showStickers} onClick={() => setShowStickers(true)} className={tabClass}>
                     Stickers
                 </button>
+                <button type="button" onClick={onClose} aria-label="Close emoji and stickers panel"
+                    className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl opacity-65 hover:bg-[#7c5cff]/15 hover:opacity-100">
+                    <X size={17} aria-hidden="true" />
+                </button>
             </div>
+            <div className="chat-scroll min-h-0 overflow-y-auto overscroll-contain p-3">
             {showStickers ? (
                 <>
                     <div className="mb-2 flex items-center justify-between gap-1">
-                        <span className="pl-1 text-xs font-medium text-zinc-400">Starter</span>
+                        <span className="pl-1 text-xs font-medium opacity-65">Starter</span>
                         <button
                             type="button"
                             aria-label="Find community packs"
                             aria-haspopup="dialog"
                             title="Find community packs"
                             onClick={() => setCommunityOpen(true)}
-                            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-[#a893ff] hover:bg-[#7c5cff]/20 hover:text-white"
+                            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs text-[#8f74ff] hover:bg-[#7c5cff]/20"
                         >
                             <Search size={16} aria-hidden="true" />
+                            Community
                         </button>
                     </div>
                     <div className="grid grid-cols-3 gap-1">
@@ -62,10 +86,11 @@ export default function EmojiPanel({
                                 aria-label={`Send sticker: ${label}`}
                                 className="aspect-square cursor-pointer rounded-xl p-1 hover:bg-white/[0.08]"
                             >
-                                <Image src={url} alt="" width={64} height={64} unoptimized />
+                                <Image src={url} alt="" width={80} height={80} unoptimized className="h-full w-full object-contain" />
                             </button>
                         ))}
                     </div>
+                    <SavedStickerShelf onSticker={onSticker} refresh={collectionRevision} />
                 </>
             ) : (
                 <>
@@ -75,7 +100,7 @@ export default function EmojiPanel({
                                 type="button"
                                 key={em}
                                 onClick={() => onPick(em)}
-                                className="reaction-emoji-btn w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/[0.08] cursor-pointer text-lg leading-none"
+                                    className="grid h-9 w-full cursor-pointer place-items-center rounded-lg text-[22px] leading-none hover:bg-[#7c5cff]/15"
                             >
                                 {em}
                             </button>
@@ -103,21 +128,18 @@ export default function EmojiPanel({
                     </div>
                 </>
             )}
-        </div>
-    );
-
-    return (
-        <>
-            {picker}
+            </div>
             {communityOpen && (
                 <CloudStickerPacks
                     onClose={() => setCommunityOpen(false)}
+                    onCollectionChange={() => setCollectionRevision((revision) => revision + 1)}
                     onSticker={(token) => {
                         setCommunityOpen(false);
                         onSticker(token);
                     }}
                 />
             )}
-        </>
+        </aside>,
+        host,
     );
 }

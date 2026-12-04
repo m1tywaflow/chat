@@ -38,24 +38,25 @@ export async function GET(request: Request) {
     const uid = await authenticatedUser(request);
     if (!uid) return failure("Sign in to browse sticker packs.", 401);
     try {
-        const after = packIdFrom(new URL(request.url).searchParams.get("after"));
+        const search = new URL(request.url).searchParams;
+        const after = packIdFrom(search.get("after"));
         let query = packs.where("published", "==", true).orderBy("__name__");
         if (after) query = query.startAfter(after);
 
         const [catalog, library] = await Promise.all([
-            query.limit(PAGE_SIZE + 1).get(),
+            search.get("scope") === "saved" ? null : query.limit(PAGE_SIZE + 1).get(),
             libraries.doc(uid).get(),
         ]);
         const savedIds: string[] = library.get("savedIds") ?? [];
         const saved = savedIds.length ? await adminDb.getAll(...savedIds.map((id) => packs.doc(id))) : [];
         return Response.json({
-            packs: catalog.docs.slice(0, PAGE_SIZE).map((doc): StickerPack => ({
+            packs: (catalog?.docs ?? []).slice(0, PAGE_SIZE).map((doc): StickerPack => ({
                 id: doc.id, name: doc.get("name"), formats: doc.get("formats"),
             })),
             saved: saved.filter((doc) => doc.get("published") === true).map((doc): StickerPack => ({
                 id: doc.id, name: doc.get("name"), formats: doc.get("formats"),
             })),
-            next: catalog.size > PAGE_SIZE ? catalog.docs[PAGE_SIZE - 1].id : null,
+            next: catalog && catalog.size > PAGE_SIZE ? catalog.docs[PAGE_SIZE - 1].id : null,
         });
     } catch (error) {
         console.error("Sticker catalog:", error);

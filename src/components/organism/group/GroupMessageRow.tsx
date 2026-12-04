@@ -543,7 +543,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 onClick={() => onReply(m)}
                                 title="Reply"
                                 aria-label="Reply"
-                                className={`reply-btn absolute top-1/2 -translate-y-1/2 ${isMine ? "-left-16" : "-right-16"
+                                className={`reply-btn absolute top-1/2 -translate-y-1/2 ${isStickerMsg ? (isMine ? "-left-24" : "-right-24") : (isMine ? "-left-16" : "-right-16")
                                     } w-6 h-6 flex items-center justify-center rounded-full text-zinc-300 hover:text-[#a893ff] bg-[#0d0b17]/80 hover:bg-[#7c5cff]/20 transition-colors border border-white/[0.08]`}
                             >
                                 <CornerUpLeft size={13} />
@@ -552,7 +552,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 onClick={(e) => onOpenPicker(e, m.id)}
                                 title="React"
                                 aria-label="React"
-                                className={`react-btn absolute top-1/2 -translate-y-1/2 ${isMine ? "-left-8" : "-right-8"
+                                className={`react-btn absolute top-1/2 -translate-y-1/2 ${isStickerMsg ? (isMine ? "-left-16" : "-right-16") : (isMine ? "-left-8" : "-right-8")
                                     } w-6 h-6 flex items-center justify-center rounded-full text-zinc-300 hover:text-[#a893ff] bg-[#0d0b17]/80 hover:bg-[#7c5cff]/20 transition-colors text-base leading-none border border-white/[0.08]`}
                             >
                                 <span>😊</span>
@@ -561,7 +561,9 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 title="More options"
                                 aria-label="More options"
                                 onClick={(e) => onOpenMenu(e, m.id, isMine)}
-                                className="msg-dots absolute -top-2.5 right-0 w-6 h-6 flex items-center justify-center rounded-full bg-[#0d0b17] border border-white/[0.12] text-zinc-400 hover:text-white hover:border-[#7c5cff]/40 hover:bg-[#1b1633] transition-colors shadow-sm"
+                                className={`msg-dots absolute flex items-center justify-center rounded-full bg-[#0d0b17] border hover:text-white hover:bg-[#1b1633] transition-colors shadow-sm ${isStickerMsg
+                                    ? `sticker-dots z-10 top-1/2 -translate-y-1/2 size-7 cursor-pointer border-white/[0.16] text-zinc-300 hover:border-[#7c5cff]/50 ${isMine ? "-left-9" : "-right-9"}`
+                                    : "-top-2.5 right-0 size-6 border-white/[0.12] text-zinc-400 hover:border-[#7c5cff]/40"}`}
                             >
                                 <MoreVertical size={12} />
                             </button>
@@ -626,16 +628,16 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 )}
                             </div>
                         ) : isImageStickerMsg ? (
-                            <div className="relative inline-block">
+                            <div className="inline-flex max-w-full flex-col items-end gap-1">
                                 <img
                                     src={m.imageUrl}
                                     alt="sticker"
                                     decoding="async"
-                                    className="w-32 h-32 object-contain"
+                                    className="size-36 max-w-full object-contain"
                                     onLoad={onMediaLoad}
                                 />
                                 {isMine && (
-                                    <span className="absolute bottom-1.5 right-1.5">
+                                    <span className="self-end">
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}
@@ -647,10 +649,12 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 )}
                             </div>
                         ) : isTextStickerMsg ? (
-                            <div className="relative inline-flex flex-wrap items-end gap-1">
-                                <RichText text={m.text} variant="large" />
+                            <div className="inline-flex max-w-full flex-col items-end gap-1">
+                                <div className="flex flex-wrap gap-1">
+                                    <RichText text={m.text} variant="large" />
+                                </div>
                                 {isMine && (
-                                    <span className="absolute -bottom-1 -right-1">
+                                    <span className="self-end">
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}

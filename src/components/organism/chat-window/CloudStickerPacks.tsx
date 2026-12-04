@@ -1,50 +1,25 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import Image from "next/image";
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Search, Sticker, Upload, X } from "lucide-react";
-import { auth } from "@/lib/firebase";
-import { MAX_STICKERS_PER_PACK, MAX_STICKER_BYTES, cloudSticker, type StickerPack } from "@/lib/stickerPacks";
-import StickerVideo from "@/components/atoms/StickerVideo";
+import { MAX_STICKERS_PER_PACK, MAX_STICKER_BYTES, type StickerPack } from "@/lib/stickerPacks";
+import { stickerPackRequest as request, type StickerCatalog as Catalog } from "@/lib/stickerPackClient";
+import PackPreview from "./PackStickerPreview";
 
-type Catalog = { packs: StickerPack[]; saved: StickerPack[]; next: string | null };
 type PendingUpload = { id: string; name: string; files: File[] };
 const PAGE_SIZE = 12;
 const iconButton = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl opacity-75 transition hover:bg-current/5 hover:opacity-100 disabled:cursor-default disabled:opacity-30";
 const secondaryButton = "cursor-pointer rounded-xl border border-current/10 px-3 py-2 text-sm font-medium hover:bg-current/5 disabled:cursor-default disabled:opacity-40";
 const primaryButton = "cursor-pointer rounded-xl bg-[#6849ea] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#795bff] disabled:cursor-default disabled:opacity-40";
 
-function PackPreview({ pack, index }: { pack: StickerPack; index: number }) {
-    const format = pack.formats[index];
-    const sticker = cloudSticker(`pack-${pack.id}-${index}-${format}`);
-    if (!sticker) return <Sticker size={22} opacity={0.55} aria-hidden="true" />;
-    return format === "webm" ? (
-        <StickerVideo src={sticker.url} className="h-full min-h-0 w-full min-w-0 object-contain" />
-    ) : (
-        <Image src={sticker.url} alt="" width={100} height={100} unoptimized className="h-full min-h-0 w-full min-w-0 object-contain" />
-    );
-}
-
-async function request<T>(query = "", options?: RequestInit): Promise<T> {
-    const token = await auth.currentUser?.getIdToken();
-    if (!token) throw new Error("Sign in to use sticker packs.");
-    const response = await fetch(`/api/sticker-packs${query}`, {
-        ...options,
-        headers: { ...options?.headers, Authorization: `Bearer ${token}` },
-        cache: "no-store",
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Could not load sticker packs.");
-    return data;
-}
-
 function update<T = { id: string }>(action: string, id: string, options?: RequestInit, extra = "") {
     return request<T>(`?action=${action}&id=${id}${extra}`, { ...options, method: "POST" });
 }
 
-export default function CloudStickerPacks({ onClose, onSticker }: {
+export default function CloudStickerPacks({ onClose, onSticker, onCollectionChange }: {
     onClose: () => void;
     onSticker: (token: string) => void;
+    onCollectionChange: () => void;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const titleId = useId();
@@ -143,6 +118,7 @@ export default function CloudStickerPacks({ onClose, onSticker }: {
                 setProgress(index + 1);
             }
             const published = await update<StickerPack>("publish", upload.id);
+            onCollectionChange();
             const refreshed = await request<Catalog>();
             setCatalog(refreshed);
             setDraft(null);
@@ -273,6 +249,7 @@ export default function CloudStickerPacks({ onClose, onSticker }: {
                                 <button className={saved ? secondaryButton : primaryButton} type="button" disabled={busy}
                                     onClick={() => void run(async () => {
                                         await update(saved ? "remove" : "save", selected.id);
+                                        onCollectionChange();
                                         setCatalog((current) => current && ({
                                             ...current,
                                             saved: saved ? current.saved.filter((pack) => pack.id !== selected.id) : [...current.saved, selected],

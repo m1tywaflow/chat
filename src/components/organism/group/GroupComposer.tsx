@@ -163,7 +163,6 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
 
         const inputRef = useRef<HTMLTextAreaElement | null>(null);
         const fileInputRef = useRef<HTMLInputElement | null>(null);
-        const emojiPanelRef = useRef<HTMLDivElement | null>(null);
         const lastCaretPos = useRef<number>(0);
         const previewUrlRef = useRef<string | null>(null);
         const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -301,18 +300,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
         }, [text]);
 
-        useEffect(() => {
-            if (!emojiPanelOpen) return;
-            const handleClick = (e: MouseEvent) => {
-                if (
-                    emojiPanelRef.current &&
-                    !emojiPanelRef.current.contains(e.target as Node)
-                )
-                    setEmojiPanelOpen(false);
-            };
-            window.addEventListener("click", handleClick);
-            return () => window.removeEventListener("click", handleClick);
-        }, [emojiPanelOpen]);
+        const closeEmojiPanel = useCallback(() => setEmojiPanelOpen(false), []);
 
         useEffect(() => {
             return () => {
@@ -379,6 +367,10 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
         }
 
         function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+            if (e.key === "Escape" && emojiPanelOpen) {
+                closeEmojiPanel();
+                return;
+            }
             if (e.key === "Escape" && replyMessage) {
                 onClearReply();
                 return;
@@ -390,7 +382,6 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
         }
 
         function sendSticker(token: string) {
-            setEmojiPanelOpen(false);
             void send(token);
         }
 
@@ -581,19 +572,6 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                             >
                                 <Paperclip size={18} />
                             </button>
-                            <div className="relative shrink-0" ref={emojiPanelRef}>
-                                <button
-                                    onClick={() => setEmojiPanelOpen((v) => !v)}
-                                    title="Emoji & stickers"
-                                    aria-label="Emoji and stickers"
-                                    className="w-7 h-7 flex items-center justify-center rounded-xl text-zinc-500 hover:text-[#a893ff] hover:bg-[#7c5cff]/10 transition-all hover:scale-105 active:scale-95"
-                                >
-                                    <Smile size={18} />
-                                </button>
-                                {emojiPanelOpen && (
-                                    <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} />
-                                )}
-                            </div>
                             <textarea
                                 ref={inputRef}
                                 rows={1}
@@ -610,6 +588,17 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                                 className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
                                 style={{ caretColor: "#7c5cff", maxHeight: MAX_HEIGHT }}
                             />
+                            <button
+                                type="button"
+                                onClick={() => setEmojiPanelOpen((open) => !open)}
+                                title="Emoji & stickers"
+                                aria-label="Emoji and stickers"
+                                aria-expanded={emojiPanelOpen}
+                                className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-xl text-zinc-500 hover:bg-[#7c5cff]/10 hover:text-[#a893ff] aria-expanded:bg-[#7c5cff]/15 aria-expanded:text-[#a893ff]"
+                            >
+                                <Smile size={18} />
+                            </button>
+                            {emojiPanelOpen && <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} onClose={closeEmojiPanel} />}
                         </div>
                     </div>
                     {canSend ? (

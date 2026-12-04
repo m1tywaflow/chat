@@ -1913,6 +1913,7 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
+import ChatStickerLayout from "./ChatStickerLayout";
 import GroupSearchBar from "../group/GroupSearchBar";
 import GroupWallpaper, {
   getCachedWallpaper,
@@ -3706,6 +3707,7 @@ export default function ChatWindow() {
         />
       )}
 
+      <ChatStickerLayout>
       <div
         className="relative flex flex-col w-full h-full overflow-hidden"
         style={{
@@ -3919,6 +3921,7 @@ export default function ChatWindow() {
           onChange={handleWallpaperChange}
         />
       </div>
+      </ChatStickerLayout>
     </>
   );
 }
