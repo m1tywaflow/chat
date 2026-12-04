@@ -3,6 +3,10 @@
 import { memo, useEffect } from "react";
 import { Check, CheckCheck, Clock } from "lucide-react";
 import { getCustomEmoji } from "@/lib/customEmoji";
+import { isRemovedMellSticker } from "@/lib/stickers";
+import { cloudSticker } from "@/lib/stickerPacks";
+import Image from "next/image";
+import StickerVideo from "@/components/atoms/StickerVideo";
 
 const RICH_SPLIT_RE = /(::[\w-]+::|https?:\/\/[^\s<>"]+)/gi;
 const STICKER_TOKEN_MATCH_RE = /^::([\w-]+)::$/;
@@ -121,6 +125,27 @@ export const RichText = memo(function RichText({
             {parts.map((part, i) => {
                 const match = part.match(STICKER_TOKEN_MATCH_RE);
                 if (match) {
+                    if (isRemovedMellSticker(match[1])) {
+                        return <span key={i} className="text-sm opacity-65">Sticker unavailable</span>;
+                    }
+                    const cloud = cloudSticker(match[1]);
+                    if (cloud && cloud.format !== "webm") {
+                        const size = variant === "large" ? 112 : 24;
+                        return <Image key={i} src={cloud.url} alt={cloud.label} width={size} height={size}
+                            className={variant === "large" ? "inline-block h-28 w-28 object-contain" : "inline-block h-6 w-6 object-contain align-text-bottom"} unoptimized />;
+                    }
+                    if (cloud) {
+                        return (
+                            <StickerVideo
+                                key={i}
+                                src={cloud.url}
+                                label={cloud.label}
+                                className={variant === "large"
+                                    ? "inline-block w-28 h-28 object-contain"
+                                    : "inline-block align-text-bottom w-6 h-6 object-contain mx-0.5"}
+                            />
+                        );
+                    }
                     const custom = getCustomEmoji(match[1]);
                     if (custom) {
                         return variant === "large" ? (

@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
+import { Search } from "lucide-react";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { STARTER_STICKERS } from "@/lib/stickers";
 
@@ -11,6 +13,7 @@ const TEXT_EMOJIS = (
 ).split(" ");
 
 const tabClass = "flex-1 rounded-lg px-2 py-1 text-xs text-zinc-400 hover:text-white aria-pressed:bg-[#7c5cff]/20 aria-pressed:text-white";
+const CloudStickerPacks = dynamic(() => import("./CloudStickerPacks"));
 
 export default function EmojiPanel({
     onPick,
@@ -20,7 +23,9 @@ export default function EmojiPanel({
     onSticker: (token: string) => void;
 }) {
     const [showStickers, setShowStickers] = useState(false);
-    return (
+    const [communityOpen, setCommunityOpen] = useState(false);
+
+    const picker = (
         <div
             className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
             onClick={(e) => e.stopPropagation()}
@@ -34,19 +39,34 @@ export default function EmojiPanel({
                 </button>
             </div>
             {showStickers ? (
-                <div className="grid grid-cols-3 gap-1">
-                    {STARTER_STICKERS.map(({ id, label, url }) => (
+                <>
+                    <div className="mb-2 flex items-center justify-between gap-1">
+                        <span className="pl-1 text-xs font-medium text-zinc-400">Starter</span>
                         <button
-                            key={id}
                             type="button"
-                            onClick={() => onSticker(`::${id}::`)}
-                            aria-label={`Send sticker: ${label}`}
-                            className="aspect-square cursor-pointer rounded-xl p-1 hover:bg-white/[0.08]"
+                            aria-label="Find community packs"
+                            aria-haspopup="dialog"
+                            title="Find community packs"
+                            onClick={() => setCommunityOpen(true)}
+                            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-[#a893ff] hover:bg-[#7c5cff]/20 hover:text-white"
                         >
-                            <Image src={url} alt="" width={64} height={64} unoptimized />
+                            <Search size={16} aria-hidden="true" />
                         </button>
-                    ))}
-                </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                        {STARTER_STICKERS.map(({ id, label, url }) => (
+                            <button
+                                key={id}
+                                type="button"
+                                onClick={() => onSticker(`::${id}::`)}
+                                aria-label={`Send sticker: ${label}`}
+                                className="aspect-square cursor-pointer rounded-xl p-1 hover:bg-white/[0.08]"
+                            >
+                                <Image src={url} alt="" width={64} height={64} unoptimized />
+                            </button>
+                        ))}
+                    </div>
+                </>
             ) : (
                 <>
                     <div className="grid grid-cols-6 gap-1 mb-2">
@@ -84,5 +104,20 @@ export default function EmojiPanel({
                 </>
             )}
         </div>
+    );
+
+    return (
+        <>
+            {picker}
+            {communityOpen && (
+                <CloudStickerPacks
+                    onClose={() => setCommunityOpen(false)}
+                    onSticker={(token) => {
+                        setCommunityOpen(false);
+                        onSticker(token);
+                    }}
+                />
+            )}
+        </>
     );
 }
