@@ -1,3 +1,5 @@
+import { STARTER_STICKERS } from "./stickers";
+
 export interface CustomEmoji {
   id: string;
   url: string;
@@ -123,7 +125,7 @@ export const CUSTOM_EMOJIS: CustomEmoji[] = [
 ];
 
 export function getCustomEmoji(id: string): CustomEmoji | undefined {
-  return CUSTOM_EMOJIS.find((e) => e.id === id);
+  return CUSTOM_EMOJIS.find((e) => e.id === id) ?? STARTER_STICKERS.find((sticker) => sticker.id === id);
 }
 
 export function isCustomEmojiUrl(url: string): boolean {

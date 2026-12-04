@@ -543,14 +543,9 @@ import { Send, Paperclip, Smile, X } from "lucide-react";
 import { setTyping } from "@/lib/firestore/chats";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
-import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
+import EmojiPanel from "./EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "./reply-preview";
-
-const TEXT_EMOJIS = (
-    "😀 😁 😂 🤣 😊 😉 😍 🥰 😘 😎 🤔 🤨 😐 🙄 😏 😴 😢 😭 😡 🤯 🥳 🤗 😅 🙃 " +
-    "👍 👎 👏 🙏 💪 🤝 👀 🔥 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🎉 💯 ☕ 🍕 🎮 🚀"
-).split(" ");
 
 export interface ComposerHandle {
     attachFile: (file: File) => void;
@@ -662,51 +657,6 @@ const ReplyBar = memo(function ReplyBar({
             >
                 <X size={14} />
             </button>
-        </div>
-    );
-});
-
-const EmojiPanel = memo(function EmojiPanel({
-    onPick,
-}: {
-    onPick: (token: string) => void;
-}) {
-    return (
-        <div
-            className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
-            onClick={(e) => e.stopPropagation()}
-        >
-            <div className="grid grid-cols-6 gap-1 mb-2">
-                {TEXT_EMOJIS.map((em) => (
-                    <button
-                        type="button"
-                        key={em}
-                        onClick={() => onPick(em)}
-                        className="reaction-emoji-btn w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/[0.08] cursor-pointer text-lg leading-none"
-                    >
-                        {em}
-                    </button>
-                ))}
-            </div>
-            <div className="h-px bg-white/[0.06] mb-2" />
-            <div className="grid grid-cols-4 gap-2">
-                {CUSTOM_EMOJIS.map((e) => (
-                    <button
-                        type="button"
-                        key={e.id}
-                        onClick={() => onPick(`::${e.id}::`)}
-                        className="reaction-emoji-btn w-12 h-12 flex items-center justify-center rounded-xl hover:bg-white/[0.08] cursor-pointer transition hover:scale-110"
-                    >
-                        <img
-                            src={e.url}
-                            alt={e.id}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-9 h-9 object-contain"
-                        />
-                    </button>
-                ))}
-            </div>
         </div>
     );
 });
@@ -955,6 +905,11 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
 
     const canSend = text.trim().length > 0 || !!file;
 
+    function sendSticker(token: string) {
+        setEmojiOpen(false);
+        onSend({ text: token, file: null, previewUrl: null, isVideo: false });
+    }
+
     function submit() {
         const value = textRef.current.trim();
         if (!value && !file) return;
@@ -1065,7 +1020,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                             >
                                 <Smile size={18} />
                             </button>
-                            {emojiOpen && <EmojiPanel onPick={insertEmoji} />}
+                            {emojiOpen && <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} />}
                         </div>
 
                         <textarea

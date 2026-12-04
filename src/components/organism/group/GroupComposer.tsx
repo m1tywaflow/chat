@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { Paperclip, Send, Smile, X } from "lucide-react";
-import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
+import EmojiPanel from "../chat-window/EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import {
     sendGroupMessage,
@@ -22,11 +22,6 @@ import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
 import { readImageSize } from "@/lib/imageUpload";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "../chat-window/reply-preview";
-
-const TEXT_EMOJIS = (
-    "😀 😁 😂 🤣 😊 😉 😍 🥰 😘 😎 🤔 🤨 😐 🙄 😏 😴 😢 😭 😡 🤯 🥳 🤗 😅 🙃 " +
-    "👍 👎 👏 🙏 💪 🤝 👀 🔥 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🎉 💯 ☕ 🍕 🎮 🚀"
-).split(" ");
 
 const MAX_HEIGHT = 140;
 const LOCAL_DEBOUNCE_MS = 250;
@@ -394,18 +389,23 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             }
         }
 
-        async function send() {
-            const messageText = text.trim();
+        function sendSticker(token: string) {
+            setEmojiPanelOpen(false);
+            void send(token);
+        }
+
+        async function send(stickerToken?: string) {
+            const messageText = stickerToken ?? text.trim();
+            const fileToUpload = stickerToken ? null : imageFile;
+            const localPreviewUrl = stickerToken ? null : imagePreview;
+            const localSize = stickerToken ? null : imageSize;
+            const wasVideo = !stickerToken && isFileVideo;
             const hasText = !!messageText;
-            const hasImage = !!imageFile;
+            const hasImage = !!fileToUpload;
             if (!hasText && !hasImage) return;
             if (!groupId || !myUid) return;
 
             const currentReply = replyMessage;
-            const fileToUpload = imageFile;
-            const localPreviewUrl = imagePreview;
-            const localSize = imageSize;
-            const wasVideo = isFileVideo;
             const senderName = myUsername || "Unknown";
 
             const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -433,17 +433,19 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             };
 
             setPendingMessages((prev) => [...prev, optimisticMsg]);
-            setText("");
-            discardDraft();
-            lastCaretPos.current = 0;
+            if (!stickerToken) {
+                setText("");
+                discardDraft();
+                lastCaretPos.current = 0;
+                stopTyping();
+                sizeTokenRef.current++;
+                previewUrlRef.current = null;
+                setImageFile(null);
+                setImagePreview(null);
+                setImageSize(null);
+                setIsFileVideo(false);
+            }
             onClearReply();
-            stopTyping();
-            sizeTokenRef.current++;
-            previewUrlRef.current = null;
-            setImageFile(null);
-            setImagePreview(null);
-            setImageSize(null);
-            setIsFileVideo(false);
             isNearBottomRef.current = true;
             scrollIntentRef.current = "force";
 
@@ -477,7 +479,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                 if (localPreviewUrl?.startsWith("blob:")) URL.revokeObjectURL(localPreviewUrl);
                 if (!textRef.current && messageText) updateText(messageText);
             } finally {
-                setUploading(false);
+                if (fileToUpload) setUploading(false);
             }
         }
 
@@ -589,40 +591,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                                     <Smile size={18} />
                                 </button>
                                 {emojiPanelOpen && (
-                                    <div
-                                        className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        <div className="grid grid-cols-6 gap-1 mb-2">
-                                            {TEXT_EMOJIS.map((em) => (
-                                                <button
-                                                    key={em}
-                                                    onClick={() => insertEmoji(em)}
-                                                    className="reaction-emoji-btn w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/[0.08] cursor-pointer text-lg leading-none"
-                                                >
-                                                    {em}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        <div className="h-px bg-white/[0.06] mb-2" />
-
-                                        <div className="grid grid-cols-4 gap-2">
-                                            {CUSTOM_EMOJIS.map((e) => (
-                                                <button
-                                                    key={e.id}
-                                                    onClick={() => insertEmoji(`::${e.id}::`)}
-                                                    className="reaction-emoji-btn w-12 h-12 flex items-center justify-center rounded-xl hover:bg-white/[0.08] cursor-pointer transition hover:scale-110"
-                                                >
-                                                    <img
-                                                        src={e.url}
-                                                        alt={e.id}
-                                                        className="w-9 h-9 object-contain"
-                                                    />
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
+                                    <EmojiPanel onPick={insertEmoji} onSticker={sendSticker} />
                                 )}
                             </div>
                             <textarea
@@ -645,7 +614,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                     </div>
                     {canSend ? (
                         <button
-                            onClick={send}
+                            onClick={() => void send()}
                             disabled={!canSend}
                             aria-label="Send message"
                             className="shrink-0 w-[42px] h-[42px] mb-[6px] flex items-center justify-center rounded-full bg-gradient-to-br from-[#7c5cff] to-[#5b3df0] shadow-[0_0_35px_rgba(124,92,255,.45)] transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:cursor-not-allowed"
