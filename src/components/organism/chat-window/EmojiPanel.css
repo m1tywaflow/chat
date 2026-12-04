@@ -1,0 +1,41 @@
+.expression-picker button {
+    cursor: pointer;
+}
+
+.expression-picker :is(button, select):focus-visible {
+    outline: 2px solid #9377f4;
+    outline-offset: -2px;
+}
+
+.picker-emoji,
+.picker-sticker {
+    display: grid;
+    min-width: 0;
+    place-items: center;
+    border-radius: 12px;
+}
+
+.picker-emoji {
+    min-height: 38px;
+    font-size: 23px;
+    line-height: 1;
+}
+
+.picker-sticker {
+    aspect-ratio: 1;
+    grid-template-rows: minmax(0, 1fr);
+    padding: 8%;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+@media (hover: hover) {
+    .expression-picker :is(.picker-emoji, .picker-sticker):hover {
+        background: rgb(139 104 244 / 15%);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .expression-picker :is(.picker-emoji, .picker-sticker):active {
+        transform: scale(.95);
+    }
+}

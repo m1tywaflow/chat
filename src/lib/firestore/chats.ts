@@ -20,6 +20,7 @@ import {
   runTransaction,
   writeBatch,
   FieldPath,
+  deleteField,
 } from "firebase/firestore";
 
 import { db } from "@/lib/firebase";
@@ -525,7 +526,7 @@ const DELETED_MESSAGE_PATCH = {
   deleted: true,
   text: "",
   imageUrl: null,
-  voiceUrl: null,
+  voiceUrl: deleteField(),
 };
 
 const DELETE_BATCH_SIZE = 450;

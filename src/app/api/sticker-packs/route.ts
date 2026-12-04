@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
-import { hasStickerUploadCredentials, uploadSticker } from "@/lib/stickerCloudinary";
+import { cloudName, hasStickerUploadCredentials, uploadSticker } from "@/lib/stickerCloudinary";
 import {
     MAX_STICKERS_PER_PACK, MAX_STICKER_BYTES, PACK_ID_PATTERN,
     type StickerFormat, type StickerPack,
@@ -51,10 +51,10 @@ export async function GET(request: Request) {
         const saved = savedIds.length ? await adminDb.getAll(...savedIds.map((id) => packs.doc(id))) : [];
         return Response.json({
             packs: (catalog?.docs ?? []).slice(0, PAGE_SIZE).map((doc): StickerPack => ({
-                id: doc.id, name: doc.get("name"), formats: doc.get("formats"),
+                id: doc.id, name: doc.get("name"), formats: doc.get("formats"), cloudName,
             })),
             saved: saved.filter((doc) => doc.get("published") === true).map((doc): StickerPack => ({
-                id: doc.id, name: doc.get("name"), formats: doc.get("formats"),
+                id: doc.id, name: doc.get("name"), formats: doc.get("formats"), cloudName,
             })),
             next: catalog && catalog.size > PAGE_SIZE ? catalog.docs[PAGE_SIZE - 1].id : null,
         });
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
         const entry = await pack.get();
         if (entry.get("ownerId") !== uid) return failure("Pack not found.", 404);
         if (entry.get("published") === true) {
-            return Response.json({ id, name: entry.get("name"), formats: entry.get("formats") });
+            return Response.json({ id, name: entry.get("name"), cloudName, formats: entry.get("formats") });
         }
         const count: number = entry.get("count");
 
@@ -169,7 +169,7 @@ export async function POST(request: Request) {
                 tx.set(library, { savedIds: [...ids, id] }, { merge: true });
             }
         });
-        return Response.json({ id, name: entry.get("name"), formats });
+        return Response.json({ id, name: entry.get("name"), cloudName, formats });
     } catch (error) {
         console.error("Sticker pack update:", error);
         return failure("Sticker storage is unavailable. Try again later.", 500);

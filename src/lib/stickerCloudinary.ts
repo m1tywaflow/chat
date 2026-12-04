@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { StickerFormat } from "./stickerPacks";
 
-const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "dgylh67ms";
+export const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "dgylh67ms";
 
 export function hasStickerUploadCredentials() {
     return Boolean(process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET);

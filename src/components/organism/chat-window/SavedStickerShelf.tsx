@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { stickerPackRequest, type StickerCatalog } from "@/lib/stickerPackClient";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { loadSavedStickerPacks } from "@/lib/stickerPackClient";
 import type { StickerPack } from "@/lib/stickerPacks";
 import PackStickerPreview from "./PackStickerPreview";
 
@@ -16,11 +16,11 @@ export default function SavedStickerShelf({ refresh, onSticker }: {
     const [selection, setSelection] = useState({ id: "", page: 0 });
 
     useEffect(() => {
-        const controller = new AbortController();
-        stickerPackRequest<StickerCatalog>("?scope=saved", { signal: controller.signal }).then(({ saved }) => {
-            if (!controller.signal.aborted) setPacks(saved);
+        let active = true;
+        loadSavedStickerPacks().then((saved) => {
+            if (active) setPacks(saved);
         }, () => {});
-        return () => controller.abort();
+        return () => { active = false; };
     }, [refresh]);
 
     const pack = packs.find(({ id }) => id === selection.id) ?? packs[0];
@@ -31,25 +31,26 @@ export default function SavedStickerShelf({ refresh, onSticker }: {
     const pagingButton = "grid size-8 cursor-pointer place-items-center rounded-lg hover:bg-[#7c5cff]/15 disabled:cursor-default disabled:opacity-30";
 
     return (
-        <section className="mt-4 border-t border-current/10 pt-3" aria-label="My sticker packs">
-            <label className="flex items-center justify-between gap-2 text-xs">
-                <span className="shrink-0 opacity-65">My packs</span>
+        <section className="border-t border-current/10 pt-4" aria-label="My sticker packs">
+            <label className="relative block">
+                <span className="mb-2 block text-xs font-semibold tracking-wide text-current/65">My packs</span>
                 <select
                     value={pack.id}
                     onChange={(event) => setSelection({ id: event.target.value, page: 0 })}
-                    className="w-full min-w-0 cursor-pointer rounded-lg border border-current/10 bg-[var(--color-sidebar-bg,#0d0b17)] px-2 py-1.5"
+                    className="w-full min-w-0 cursor-pointer appearance-none rounded-xl border border-current/10 bg-[var(--color-sidebar-bg)] py-2 pl-3 pr-9 text-sm font-medium"
                 >
                     {packs.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
+                <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute bottom-2.5 right-3 opacity-60" />
             </label>
-            <div className="mt-2 grid grid-cols-3 gap-1">
+            <div className="mt-3 grid grid-cols-3 gap-2">
                 {pack.formats.slice(first, first + PAGE_SIZE).map((format, offset) => {
                     const index = first + offset;
                     const id = `pack-${pack.id}-${index}-${format}`;
                     return (
                         <button key={id} type="button" aria-label={`Send ${pack.name} sticker ${index + 1}`}
                             onClick={() => onSticker(`::${id}::`)}
-                            className="grid aspect-square min-w-0 cursor-pointer grid-rows-[minmax(0,1fr)] place-items-center rounded-xl p-1.5 hover:bg-[#7c5cff]/15">
+                            className="picker-sticker">
                             <PackStickerPreview pack={pack} index={index} />
                         </button>
                     );

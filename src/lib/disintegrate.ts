@@ -101,7 +101,7 @@ export async function disintegrate(
   el: HTMLElement,
   duration = 1100
 ): Promise<void> {
-  if (document.hidden) return;
+  if (document.hidden || el.dataset.sticker) return;
 
   const rect = el.getBoundingClientRect();
   if (!rect.width || !rect.height) return;

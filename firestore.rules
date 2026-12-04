@@ -337,7 +337,8 @@ service cloud.firestore {
             && request.resource.data.edited == true)
           || (request.auth.uid == resource.data.senderId
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['deleted', 'text', 'imageUrl'])
+              .hasOnly(['deleted', 'text', 'imageUrl', 'voiceUrl'])
+            && request.resource.data.get('voiceUrl', null) == null
             && request.resource.data.deleted == true
             && request.resource.data.text == '')
           || validReadReceipt()

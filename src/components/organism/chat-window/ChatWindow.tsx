@@ -3525,6 +3525,9 @@ export default function ChatWindow() {
     try {
       if (el) await disintegrate(el);
       await deleteMessage(chatId, id);
+      if (olderMessageIdsRef.current.delete(id)) {
+        setMessages((previous) => previous.filter((message) => message.id !== id));
+      }
     } catch (err) {
       console.error("Delete failed:", err);
       if (el) el.style.visibility = "";

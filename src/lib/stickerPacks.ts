@@ -8,6 +8,7 @@ export type StickerFormat = "webp" | "webm" | "gif";
 export type StickerPack = {
     id: string;
     name: string;
+    cloudName?: string;
     formats: StickerFormat[];
 };
 

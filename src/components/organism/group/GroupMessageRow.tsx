@@ -523,6 +523,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
                 <div
                     ref={wrapRef}
                     data-msg-anim={m.id}
+                    data-sticker={isStickerMsg || undefined}
                     className={`relative group min-w-0 ${linkUrl && !m.imageUrl ? "max-w-[min(72%,360px)]" : "max-w-[min(72%,480px)]"
                         }`}
                 >
