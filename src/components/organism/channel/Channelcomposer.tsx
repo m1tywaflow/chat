@@ -9,10 +9,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ImageIcon, Paperclip, Send, Smile, X } from "lucide-react";
-import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
-import { TEXT_EMOJIS } from "./ChannelShared";
+import EmojiPanel from "../chat-window/EmojiPanel";
 
 const MAX_HEIGHT = 160;
 const LOCAL_DEBOUNCE_MS = 250;
@@ -45,7 +44,6 @@ export default function ChannelComposer({
     const rootRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
     const fileRef = useRef<HTMLInputElement | null>(null);
-    const emojiPanelRef = useRef<HTMLDivElement | null>(null);
     const caretRef = useRef(0);
     const previewUrlRef = useRef<string | null>(null);
     const textRef = useRef(text);
@@ -205,27 +203,20 @@ export default function ChannelComposer({
         el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
     }, [text]);
 
-    useEffect(() => {
-        if (!emojiOpen) return;
-        const handleClick = (e: MouseEvent) => {
-            if (
-                emojiPanelRef.current &&
-                !emojiPanelRef.current.contains(e.target as Node)
-            )
-                setEmojiOpen(false);
-        };
-        window.addEventListener("click", handleClick);
-        return () => window.removeEventListener("click", handleClick);
-    }, [emojiOpen]);
+    const closeEmojiPanel = useCallback(() => setEmojiOpen(false), []);
 
     const canSend = (text.trim().length > 0 || !!file) && !busy;
 
-    async function submit() {
-        if (!canSend) return;
-        const submitted = text.trim();
+    async function submit(stickerToken?: string) {
+        if (busy || (!stickerToken && !canSend)) return;
+        const submitted = stickerToken ?? text.trim();
         setBusy(true);
         try {
-            await onPost(submitted, file);
+            await onPost(submitted, stickerToken ? null : file);
+            if (stickerToken) {
+                closeEmojiPanel();
+                return;
+            }
             if (textRef.current.trim() === submitted) {
                 setText("");
                 caretRef.current = 0;
@@ -353,52 +344,6 @@ export default function ChannelComposer({
                             <Paperclip size={18} />
                         </button>
 
-                        <div className="relative shrink-0" ref={emojiPanelRef}>
-                            <button
-                                onClick={() => setEmojiOpen((v) => !v)}
-                                title="Emoji & stickers"
-                                aria-label="Emoji and stickers"
-                                className="w-7 h-7 flex items-center justify-center rounded-xl text-zinc-500 hover:text-[#a893ff] hover:bg-[#7c5cff]/10 transition-all hover:scale-105 active:scale-95"
-                            >
-                                <Smile size={18} />
-                            </button>
-
-                            {emojiOpen && (
-                                <div
-                                    className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    <div className="grid grid-cols-6 gap-1 mb-2">
-                                        {TEXT_EMOJIS.map((em) => (
-                                            <button
-                                                key={em}
-                                                onClick={() => insertEmoji(em)}
-                                                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/[0.08] cursor-pointer text-lg leading-none transition hover:scale-110"
-                                            >
-                                                {em}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="h-px bg-white/[0.06] mb-2" />
-                                    <div className="grid grid-cols-4 gap-2">
-                                        {CUSTOM_EMOJIS.map((e) => (
-                                            <button
-                                                key={e.id}
-                                                onClick={() => insertEmoji(`::${e.id}::`)}
-                                                className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-white/[0.08] cursor-pointer transition hover:scale-110"
-                                            >
-                                                <img
-                                                    src={e.url}
-                                                    alt={e.id}
-                                                    className="w-9 h-9 object-contain"
-                                                />
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
                         <textarea
                             ref={inputRef}
                             rows={1}
@@ -424,11 +369,31 @@ export default function ChannelComposer({
                             className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
                             style={{ caretColor: "#7c5cff", maxHeight: MAX_HEIGHT }}
                         />
+
+                        <div className="relative shrink-0">
+                            <button
+                                onClick={() => setEmojiOpen((v) => !v)}
+                                title="Emoji & stickers"
+                                aria-expanded={emojiOpen}
+                                aria-label="Emoji and stickers"
+                                className="w-7 h-7 flex items-center justify-center rounded-xl text-zinc-500 hover:text-[#a893ff] hover:bg-[#7c5cff]/10 transition-all hover:scale-105 active:scale-95"
+                            >
+                                <Smile size={18} />
+                            </button>
+
+                            {emojiOpen && (
+                                <EmojiPanel
+                                    onPick={insertEmoji}
+                                    onSticker={(token) => void submit(token)}
+                                    onClose={closeEmojiPanel}
+                                />
+                            )}
+                        </div>
                     </div>
                 </div>
 
                 <button
-                    onClick={submit}
+                    onClick={() => void submit()}
                     disabled={!canSend}
                     aria-label="Publish post"
                     className="shrink-0 w-[42px] h-[42px] mb-[6px] flex items-center justify-center rounded-full bg-gradient-to-br from-[#7c5cff] to-[#5b3df0] shadow-[0_0_35px_rgba(124,92,255,.45)] transition-all hover:scale-105 active:scale-95 disabled:opacity-20 disabled:cursor-not-allowed"

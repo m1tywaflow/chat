@@ -13,7 +13,7 @@ export default function ChatStickerLayout({ children }: { children: ReactNode })
                 <div className="min-w-0 flex-1">{children}</div>
                 <div
                     ref={setHost}
-                    className="absolute inset-x-3 bottom-[72px] z-40 ml-auto max-w-[360px] empty:hidden @[760px]/sticker-layout:static @[760px]/sticker-layout:ml-0 @[760px]/sticker-layout:w-[292px] @[760px]/sticker-layout:shrink-0"
+                    className="absolute right-3 bottom-[72px] z-40 w-[calc(100%_-_1.5rem)] max-w-[360px] empty:hidden @[760px]/sticker-layout:static @[760px]/sticker-layout:w-[292px] @[760px]/sticker-layout:shrink-0"
                 />
             </div>
         </StickerPanelHost.Provider>

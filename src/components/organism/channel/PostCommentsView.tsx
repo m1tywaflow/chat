@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   subscribeToChannelDoc,
   subscribeToChannelPost,
@@ -26,64 +26,12 @@ import {
   ShieldCheck,
   Megaphone,
 } from "lucide-react";
-import {
-  CUSTOM_EMOJIS,
-  getCustomEmoji,
-  isCustomEmojiUrl,
-} from "@/lib/customEmoji";
+import { isCustomEmojiUrl } from "@/lib/customEmoji";
+import EmojiPanel from "../chat-window/EmojiPanel";
+import { isStickerOnlyText, RichText } from "./ChannelShared";
 import ProfileModal from "../profile-modal/ProfileModal";
 
 const QUICK_REACTIONS = ["👍", "❤️", "🔥", "😂", "😮", "😢", "🙏", "🎉"];
-
-const TEXT_EMOJIS = [
-  "😀", "😁", "😂", "🤣", "😊", "😉", "😍", "🥰", "😘", "😎", "🤔", "🤨",
-  "😐", "🙄", "😏", "😴", "😢", "😭", "😡", "🤯", "🥳", "🥵", "🤗", "😅",
-  "🙃", "👍", "👎", "👏", "🙏", "💪", "🤝", "👀", "🔥", "❤️", "🧡", "💛",
-  "💚", "💙", "💜", "🖤", "🤍", "💔", "✨", "🎉", "💯", "☕", "🍕", "🎮", "🚀",
-];
-
-const STICKER_TOKEN_SPLIT_RE = /(::[\w-]+::)/g;
-const STICKER_TOKEN_MATCH_RE = /^::([\w-]+)::$/;
-const STICKER_TOKEN_ONLY_RE = /^(?:\s*::[\w-]+::\s*)+$/;
-
-function isStickerOnlyText(text: string): boolean {
-  return text.trim().length > 0 && STICKER_TOKEN_ONLY_RE.test(text.trim());
-}
-
-function RichText({
-  text,
-  variant = "inline",
-}: {
-  text: string;
-  variant?: "inline" | "large";
-}) {
-  return (
-    <>
-      {text.split(STICKER_TOKEN_SPLIT_RE).map((part, i) => {
-        const match = part.match(STICKER_TOKEN_MATCH_RE);
-        if (match) {
-          const custom = getCustomEmoji(match[1]);
-          if (custom) {
-            return (
-              <img
-                key={i}
-                src={custom.url}
-                alt={custom.id}
-                className={
-                  variant === "large"
-                    ? "inline-block w-28 h-28 object-contain"
-                    : "inline-block align-text-bottom w-7 h-7 object-contain mx-0.5"
-                }
-              />
-            );
-          }
-        }
-        if (variant === "large" && !part.trim()) return null;
-        return part ? <span key={i}>{part}</span> : null;
-      })}
-    </>
-  );
-}
 
 function formatTime(ts: any): string {
   if (!ts) return "";
@@ -155,6 +103,8 @@ export default function PostCommentsView({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deletingComment, setDeletingComment] = useState(false);
+  const [commentDeleteFailed, setCommentDeleteFailed] = useState(false);
   const [replyingTo, setReplyingTo] = useState<{
     commentId: string;
     authorUsername: string;
@@ -172,7 +122,6 @@ export default function PostCommentsView({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const emojiPanelRef = useRef<HTMLDivElement | null>(null);
   const commentRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastCaretPos = useRef(0);
   const prevCountRef = useRef(-1);
@@ -227,18 +176,7 @@ export default function PostCommentsView({
     return () => window.removeEventListener("click", handler);
   }, [openReactionPickerId]);
 
-  useEffect(() => {
-    if (!emojiPanelOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        emojiPanelRef.current &&
-        !emojiPanelRef.current.contains(e.target as Node)
-      )
-        setEmojiPanelOpen(false);
-    };
-    window.addEventListener("click", handleClick);
-    return () => window.removeEventListener("click", handleClick);
-  }, [emojiPanelOpen]);
+  const closeEmojiPanel = useCallback(() => setEmojiPanelOpen(false), []);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -275,27 +213,32 @@ export default function PostCommentsView({
     };
   }
 
-  async function handleSend() {
-    if (!text.trim() && !imageFile) return;
+  async function handleSend(stickerToken?: string) {
+    if (!stickerToken && !text.trim() && !imageFile) return;
     if (sending) return;
+    const reply = replyingTo;
     setSending(true);
     try {
       let imageUrl: string | null = null;
-      if (imageFile) imageUrl = await uploadCommentImage(imageFile);
+      if (!stickerToken && imageFile) imageUrl = await uploadCommentImage(imageFile);
 
       await createComment(
         channelId,
         postId,
         myUid,
-        text.trim(),
+        stickerToken ?? text.trim(),
         buildReplyPayload(),
         imageUrl
       );
+      setReplyingTo((current) => current === reply ? null : current);
+      if (stickerToken) {
+        closeEmojiPanel();
+        return;
+      }
       setText("");
       lastCaretPos.current = 0;
       setImageFile(null);
       setImagePreview(null);
-      setReplyingTo(null);
       inputRef.current?.focus();
     } catch (err) {
       console.error("Comment failed:", err);
@@ -332,9 +275,18 @@ export default function PostCommentsView({
   }
 
   async function confirmDelete() {
-    if (!deleteConfirmId) return;
-    await deleteComment(channelId, postId, deleteConfirmId);
-    setDeleteConfirmId(null);
+    if (!deleteConfirmId || deletingComment) return;
+    setDeletingComment(true);
+    setCommentDeleteFailed(false);
+    try {
+      await deleteComment(channelId, postId, deleteConfirmId);
+      setDeleteConfirmId(null);
+    } catch (error) {
+      console.error("Comment delete failed:", error);
+      setCommentDeleteFailed(true);
+    } finally {
+      setDeletingComment(false);
+    }
   }
 
   function startReply(c: ChannelComment) {
@@ -563,7 +515,7 @@ export default function PostCommentsView({
                             {c.replyTo.authorUsername}
                           </div>
                           <div className="text-[12px] text-zinc-400 truncate">
-                            {c.replyTo.text}
+                            {isStickerOnlyText(c.replyTo.text) ? "Sticker" : c.replyTo.text}
                           </div>
                         </div>
                       </button>
@@ -624,7 +576,7 @@ export default function PostCommentsView({
                 </div>
 
                 {/* hover actions */}
-                <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0 mb-1 relative">
+                <div className={`flex items-center gap-1 shrink-0 mb-1 relative ${bare && canDelete ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"}`}>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -646,7 +598,10 @@ export default function PostCommentsView({
                   </button>
                   {canDelete && (
                     <button
-                      onClick={() => setDeleteConfirmId(c.id)}
+                      onClick={() => {
+                        setCommentDeleteFailed(false);
+                        setDeleteConfirmId(c.id);
+                      }}
                       className="text-zinc-600 hover:text-red-400 cursor-pointer p-1"
                       title={
                         c.authorId === myUid
@@ -694,7 +649,7 @@ export default function PostCommentsView({
                   {replyingTo.authorUsername}
                 </div>
                 <div className="text-[12px] text-zinc-500 truncate">
-                  {replyingTo.text}
+                  {isStickerOnlyText(replyingTo.text) ? "Sticker" : replyingTo.text}
                 </div>
               </div>
               <button
@@ -743,52 +698,6 @@ export default function PostCommentsView({
                 <Paperclip size={16} />
               </button>
 
-              <div className="relative shrink-0" ref={emojiPanelRef}>
-                <button
-                  onClick={() => setEmojiPanelOpen((v) => !v)}
-                  title="Emoji & stickers"
-                  className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
-                >
-                  <Smile size={16} />
-                </button>
-                {emojiPanelOpen && (
-                  <div
-                    className="reaction-picker chat-scroll absolute z-50 bottom-full mb-3 left-0 p-3 w-[248px] max-h-[320px] overflow-y-auto rounded-2xl bg-[#12111f] border border-white/[0.08] shadow-xl shadow-black/50"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="grid grid-cols-6 gap-1 mb-2">
-                      {TEXT_EMOJIS.map((emoji) => (
-                        <button
-                          key={emoji}
-                          onClick={() => insertEmoji(emoji)}
-                          className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/[0.08] cursor-pointer text-lg leading-none transition hover:scale-110"
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="h-px bg-white/[0.06] mb-2" />
-
-                    <div className="grid grid-cols-4 gap-2">
-                      {CUSTOM_EMOJIS.map((e) => (
-                        <button
-                          key={e.id}
-                          onClick={() => insertEmoji(`::${e.id}::`)}
-                          className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-white/[0.08] cursor-pointer transition hover:scale-110"
-                        >
-                          <img
-                            src={e.url}
-                            alt={e.id}
-                            className="w-9 h-9 object-contain"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
               <input
                 ref={inputRef}
                 value={text}
@@ -805,10 +714,29 @@ export default function PostCommentsView({
                 }
                 className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-zinc-600"
               />
+
+              <div className="relative shrink-0">
+                <button
+                  onClick={() => setEmojiPanelOpen((v) => !v)}
+                  title="Emoji & stickers"
+                  aria-label="Emoji and stickers"
+                  aria-expanded={emojiPanelOpen}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
+                >
+                  <Smile size={16} />
+                </button>
+                {emojiPanelOpen && (
+                  <EmojiPanel
+                    onPick={insertEmoji}
+                    onSticker={(token) => void handleSend(token)}
+                    onClose={closeEmojiPanel}
+                  />
+                )}
+              </div>
             </div>
 
             <button
-              onClick={handleSend}
+              onClick={() => void handleSend()}
               disabled={(!text.trim() && !imageFile) || sending}
               className="shrink-0 w-10 h-10 flex items-center justify-center rounded-2xl transition-all disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer"
               style={{
@@ -833,7 +761,7 @@ export default function PostCommentsView({
       {deleteConfirmId && (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm"
-          onClick={() => setDeleteConfirmId(null)}
+          onClick={() => { if (!deletingComment) setDeleteConfirmId(null); }}
         >
           <div
             className="w-80 rounded-2xl bg-gray-900 border border-white/10 shadow-2xl shadow-black/60 overflow-hidden"
@@ -852,9 +780,15 @@ export default function PostCommentsView({
                   ? "You're deleting this as a moderator. This action cannot be undone."
                   : "This action cannot be undone. The comment will be permanently deleted."}
               </p>
+              {commentDeleteFailed && (
+                <p role="alert" className="mt-2 text-sm text-red-400">
+                  Could not delete the comment. Try again.
+                </p>
+              )}
             </div>
             <div className="flex border-t border-white/[0.06]">
               <button
+                disabled={deletingComment}
                 onClick={() => setDeleteConfirmId(null)}
                 className="flex-1 py-3.5 text-sm text-zinc-400 hover:text-white hover:bg-white/[0.04] transition-colors font-medium border-r border-white/[0.06] cursor-pointer"
               >
@@ -862,6 +796,7 @@ export default function PostCommentsView({
               </button>
               <button
                 onClick={confirmDelete}
+                disabled={deletingComment}
                 className="flex-1 py-3.5 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/[0.08] transition-colors font-semibold cursor-pointer"
               >
                 Delete

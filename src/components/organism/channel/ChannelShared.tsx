@@ -2,6 +2,10 @@
 
 import { memo, useEffect, useMemo, useRef } from "react";
 import { X } from "lucide-react";
+import Image from "next/image";
+import StickerVideo from "@/components/atoms/StickerVideo";
+import { cloudSticker } from "@/lib/stickerPacks";
+import { isRemovedMellSticker } from "@/lib/stickers";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { splitLinks } from "@/lib/links";
 
@@ -40,11 +44,6 @@ export function isVideoUrl(url: string): boolean {
         url.includes("/video/upload/")
     );
 }
-
-export const TEXT_EMOJIS = (
-    "😀 😁 😂 🤣 😊 😉 😍 🥰 😘 😎 🤔 🤨 😐 🙄 😏 😴 😢 😭 😡 🤯 🥳 🤗 😅 🙃 " +
-    "👍 👎 👏 🙏 💪 🤝 👀 🔥 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ✨ 🎉 💯 ☕ 🍕 🎮 🚀"
-).split(" ");
 
 export function toDate(ts: unknown): Date {
     if (!ts) return new Date();
@@ -208,7 +207,24 @@ export const RichText = memo(function RichText({
                 if (!part) return null;
                 const match = part.match(STICKER_TOKEN_MATCH_RE);
                 if (match) {
-                    const custom = getCustomEmoji(match[1]);
+                    const id = match[1];
+                    if (isRemovedMellSticker(id)) {
+                        return <span key={i} className="text-sm opacity-65">Sticker unavailable</span>;
+                    }
+                    const sticker = cloudSticker(id);
+                    if (sticker) {
+                        const size = variant === "large" ? 112 : 24;
+                        const className = variant === "large"
+                            ? "inline-block size-28 max-w-full object-contain"
+                            : "inline-block size-6 object-contain align-text-bottom mx-0.5";
+                        return sticker.format === "webm" ? (
+                            <StickerVideo key={i} src={sticker.url} label={sticker.label} className={className} />
+                        ) : (
+                            <Image key={i} src={sticker.url} alt={sticker.label} width={size} height={size}
+                                className={className} unoptimized />
+                        );
+                    }
+                    const custom = getCustomEmoji(id);
                     if (custom) {
                         return variant === "large" ? (
                             <img

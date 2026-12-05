@@ -521,6 +521,7 @@ export default function ChannelWindow({
     string | null
   >(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [postDeleteFailed, setPostDeleteFailed] = useState(false);
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
   const [deleteChannelConfirm, setDeleteChannelConfirm] = useState(false);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
@@ -1048,13 +1049,17 @@ export default function ChannelWindow({
     if (!channelId || !deleteConfirmId) return;
     const id = deleteConfirmId;
     setDeleteConfirmId(null);
+    setPostDeleteFailed(false);
     const el = document.getElementById(`channel-post-${id}`);
     try {
-      if (el) await disintegrate(el);
+      if (el) {
+        await disintegrate(el).catch((err) => console.error("Delete animation failed:", err));
+      }
       await deleteChannelPost(channelId, id);
     } catch (err) {
       console.error("Delete failed:", err);
       if (el) el.style.visibility = "";
+      setPostDeleteFailed(true);
     }
   }
 
@@ -1486,6 +1491,12 @@ export default function ChannelWindow({
 
       {lightboxUrl && (
         <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
+      )}
+
+      {postDeleteFailed && (
+        <p role="alert" className="relative z-10 px-4 py-2 text-sm text-red-400">
+          Could not delete the post. Try again.
+        </p>
       )}
 
       {deleteConfirmId && (

@@ -542,6 +542,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
             <div
                 id={`channel-post-${postId}`}
                 ref={setRootRef}
+                data-sticker="true"
                 onContextMenu={handleContextMenu}
                 className={`relative group max-w-[380px] flex flex-col items-start gap-1.5 ${animate ? "post-enter" : ""
                     }`}
@@ -581,7 +582,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
                             <button
                                 onClick={handleDelete}
                                 aria-label="Delete post"
-                                className="opacity-0 group-hover:opacity-100 transition-opacity text-zinc-600 hover:text-red-400 cursor-pointer"
+                                className="text-zinc-400 hover:text-red-400 cursor-pointer"
                             >
                                 <Trash2 size={12} />
                             </button>

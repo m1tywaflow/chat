@@ -71,6 +71,7 @@ import ChatWindow from "../chat-window/ChatWindow";
 import ChannelWindow from "../channel/ChannelWindow";
 import GroupWindow from "../group/groupWindow";
 import PostCommentsView from "../channel/PostCommentsView";
+import ChatStickerLayout from "../chat-window/ChatStickerLayout";
 import { useChannelStore } from "@/store/channel-store";
 import { useGroupStore } from "@/store/group-store";
 import { useCallStore } from "@/store/call-store";
@@ -118,19 +119,19 @@ export default function MainSection() {
             <GroupWindow />
           </div>
         ) : activeChannelId && firebaseUser ? (
-          activeCommentsPostId ? (
-            <div className="flex-1 min-w-0 overflow-hidden">
-              <PostCommentsView
-                channelId={activeChannelId}
-                postId={activeCommentsPostId}
-                myUid={firebaseUser.uid}
-              />
-            </div>
-          ) : (
-            <div className="flex-1 min-w-0 overflow-hidden">
-              <ChannelWindow channelId={activeChannelId} myUid={firebaseUser.uid} />
-            </div>
-          )
+          <div className="flex-1 min-w-0 overflow-hidden">
+            <ChatStickerLayout>
+              {activeCommentsPostId ? (
+                <PostCommentsView
+                  channelId={activeChannelId}
+                  postId={activeCommentsPostId}
+                  myUid={firebaseUser.uid}
+                />
+              ) : (
+                <ChannelWindow channelId={activeChannelId} myUid={firebaseUser.uid} />
+              )}
+            </ChatStickerLayout>
+          </div>
         ) : (
           <div className="flex-1 min-w-0 overflow-hidden">
             <ChatWindow />
