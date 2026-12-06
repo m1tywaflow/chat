@@ -26,6 +26,7 @@ import ProfileShareCard from "./ProfileShareCard";
 import { CUSTOM_EMOJIS, isCustomEmojiUrl } from "@/lib/customEmoji";
 import { extractFirstUrl } from "@/lib/links";
 import { getUsernameFromProfileLink } from "@/lib/profile-links";
+import type { User } from "@/types/user";
 import {
     MessageMeta,
     ReactionGlyph,
@@ -352,7 +353,7 @@ export interface MessageRowProps {
     onReact: (id: string, token: string) => void;
     onScrollToMessage: (id: string) => void;
     onOpenLightbox: (url: string) => void;
-    onOpenSharedProfile: (userId: string) => void;
+    onOpenSharedProfile: (user: User) => void;
     onStartChat: (userId: string) => void;
     onMediaLoad: () => void;
     onSubmitEdit: (id: string, text: string) => void;
@@ -449,6 +450,8 @@ const MessageRow = memo(function MessageRow({
         () => (linkUrl ? getUsernameFromProfileLink(linkUrl) : null),
         [linkUrl]
     );
+    const standaloneProfileLink =
+        sharedUsername && linkUrl && !m.imageUrl && m.text?.trim() === linkUrl ? linkUrl : null;
 
     const bubbleClass = isStickerMsg
         ? `leading-none ${m.pending ? "msg-bubble-pending" : ""}`
@@ -650,12 +653,25 @@ const MessageRow = memo(function MessageRow({
                                 ) : (
                                     m.text && (
                                         <>
-                                            <div
-                                                className={`flex items-end gap-2.5 flex-wrap justify-between ${m.imageUrl ? "px-3 pb-1 pt-2" : ""
-                                                    }`}
-                                            >
-                                                <span className="whitespace-pre-wrap [overflow-wrap:anywhere] min-w-0 max-w-full">
-                                                    <RichText text={m.text} />
+                                            <div className={`flex items-end justify-between gap-2.5 ${standaloneProfileLink ? "" : "flex-wrap"} ${m.imageUrl ? "pt-2" : ""}`}>
+                                                <span className={standaloneProfileLink
+                                                    ? "min-w-0 truncate text-xs leading-relaxed"
+                                                    : "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]"}
+                                                >
+                                                    {standaloneProfileLink ? (
+                                                        <a
+                                                            href={standaloneProfileLink}
+                                                            title={standaloneProfileLink}
+                                                            target="_blank"
+                                                            rel="noreferrer noopener"
+                                                            onClick={(event) => event.stopPropagation()}
+                                                            className="opacity-75 hover:opacity-100 hover:underline focus-visible:opacity-100"
+                                                        >
+                                                            {standaloneProfileLink}
+                                                        </a>
+                                                    ) : (
+                                                        <RichText text={m.text} />
+                                                    )}
                                                     {m.edited && (
                                                         <span className="text-[10px] ml-1 opacity-50">
                                                             (edited)
@@ -672,6 +688,7 @@ const MessageRow = memo(function MessageRow({
                                             </div>
                                             {sharedUsername && !m.imageUrl ? (
                                                 <ProfileShareCard
+                                                    key={sharedUsername}
                                                     username={sharedUsername}
                                                     isMine={isMine}
                                                     myUid={myUid}

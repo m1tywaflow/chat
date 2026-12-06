@@ -97,7 +97,7 @@ const PostImage = memo(function PostImage({
                     alt=""
                     aria-hidden="true"
                     draggable={false}
-                    className="absolute inset-0 w-full h-full object-cover scale-105"
+                    className="absolute inset-0 w-full h-full object-contain"
                 />
             )}
             <img
@@ -110,7 +110,7 @@ const PostImage = memo(function PostImage({
                 draggable={false}
                 onLoad={() => setLoaded(true)}
                 onClick={() => onOpen(url)}
-                className="absolute inset-0 w-full h-full object-cover cursor-zoom-in transition-opacity duration-150"
+                className="absolute inset-0 w-full h-full object-contain cursor-zoom-in transition-opacity duration-150"
                 style={{ opacity: loaded ? 1 : 0 }}
             />
         </div>
@@ -654,18 +654,18 @@ const ChannelPostCard = memo(function ChannelPostCard({
                                 }
                             }}
                             rows={2}
-                            className="w-full resize-none rounded-lg bg-black/20 border border-[#7c5cff]/30 px-2.5 py-2 text-sm text-white outline-none focus:border-[#7c5cff]/60 transition-colors"
+                            className="w-full resize-none rounded-lg bg-[#7c5cff]/10 border border-[#7c5cff]/30 px-2.5 py-2 text-sm text-[color:var(--color-text)] outline-none focus:border-[#7c5cff]/60 transition-colors"
                         />
                         <div className="flex items-center gap-2 justify-end">
                             <button
                                 onClick={onCancelEdit}
-                                className="px-2.5 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg text-[11px] text-[color:var(--color-text)] opacity-75 hover:opacity-100 hover:bg-[#7c5cff]/10 transition cursor-pointer"
                             >
                                 Cancel
                             </button>
                             <button
                                 onClick={save}
-                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] text-[#a893ff] bg-[#7c5cff]/10 hover:bg-[#7c5cff]/20 transition-colors cursor-pointer"
+                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] text-[color:var(--color-text)] bg-[#7c5cff]/10 hover:bg-[#7c5cff]/20 transition-colors cursor-pointer"
                             >
                                 <Check size={11} />
                                 Save
@@ -675,7 +675,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
                 ) : (
                     <>
                         {richText && (
-                            <div className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">
+                            <div className="text-[14px] leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere]">
                                 {richText}
                             </div>
                         )}

@@ -26,7 +26,10 @@ const APP_URL = isDev
   ? "http://localhost:3000"
   : "https://chat-vert-nu-34.vercel.app/";
 
-const APP_ICON = path.join(__dirname, "icons/icon.png");
+const APP_ICON = path.join(
+  __dirname,
+  process.platform === "win32" ? "icons/icon.ico" : "icons/32x32.png"
+);
 const TRAY_ICON = path.join(__dirname, "icons/tray.png");
 const TRAY_ICON_UNREAD = path.join(__dirname, "icons/tray-unread.png");
 
@@ -195,15 +198,16 @@ document.addEventListener("keydown", function (e) {
 </body>
 </html>`;
 
+function loadTrayIcon(iconPath, fallbackPath) {
+  const icon = nativeImage.createFromPath(iconPath);
+  return icon.isEmpty() ? nativeImage.createFromPath(fallbackPath) : icon;
+}
+
 function updateTrayIcon() {
   if (!tray) return;
 
-  const icon =
-    unreadCount > 0
-      ? nativeImage.createFromPath(TRAY_ICON_UNREAD)
-      : nativeImage.createFromPath(TRAY_ICON);
-
-  tray.setImage(icon);
+  const icon = loadTrayIcon(unreadCount > 0 ? TRAY_ICON_UNREAD : TRAY_ICON, APP_ICON);
+  if (!icon.isEmpty()) tray.setImage(icon);
   tray.setToolTip(unreadCount > 0 ? `Chat • ${unreadCount} unread` : "Chat");
 }
 
@@ -269,10 +273,14 @@ function createWindow() {
   mainWindow.webContents.once("did-finish-load", broadcastVisibility);
 
   mainWindow.on("close", (e) => {
-    if (!app.isQuiting) {
+    if (!app.isQuiting && tray && !tray.isDestroyed()) {
       e.preventDefault();
       mainWindow.hide();
     }
+  });
+
+  mainWindow.on("closed", () => {
+    if (!app.isQuiting && (!tray || tray.isDestroyed())) app.quit();
   });
 
   mainWindow.on("focus", () => {
@@ -495,7 +503,17 @@ function createNotificationWindow() {
 }
 
 function createTray() {
-  tray = new Tray(nativeImage.createFromPath(TRAY_ICON));
+  const icon = loadTrayIcon(TRAY_ICON, APP_ICON);
+  if (icon.isEmpty()) {
+    console.error("[tray] No usable icon");
+    return;
+  }
+  try {
+    tray = new Tray(icon);
+  } catch (error) {
+    console.error("[tray] Failed to create tray:", error);
+    return;
+  }
   tray.setToolTip("Chat");
 
   tray.setContextMenu(
@@ -519,7 +537,11 @@ function createTray() {
   );
 
   tray.on("click", () => {
-    if (mainWindow.isVisible()) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+      mainWindow.focus();
+    } else if (mainWindow.isVisible()) {
       mainWindow.hide();
     } else {
       mainWindow.show();
@@ -608,10 +630,6 @@ ipcMain.on("open-chat-request", (_, chatId) => {
 app.whenReady().then(() => {
   setupSession();
   createWindow();
-  createNotificationWindow();
   createTray();
-});
-
-app.on("window-all-closed", (e) => {
-  e.preventDefault();
+  createNotificationWindow();
 });

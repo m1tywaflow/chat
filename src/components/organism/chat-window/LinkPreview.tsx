@@ -236,7 +236,7 @@ const LinkPreviewInner = memo(function LinkPreviewInner({
 
     useEffect(() => {
         if (preview) onLayoutRef.current?.();
-    }, [preview]);
+    }, [preview, imageFailed]);
 
     if (!preview) {
         return near ? null : (
@@ -255,7 +255,7 @@ const LinkPreviewInner = memo(function LinkPreviewInner({
             target="_blank"
             rel="noreferrer noopener"
             onClick={(e) => e.stopPropagation()}
-            className={`relative block overflow-hidden rounded-md mt-1.5 w-full min-w-[240px] pl-3 pr-2 py-1.5 hover:brightness-110 transition-[filter] ${surface}`}
+            className={`relative block overflow-hidden rounded-md mt-1.5 w-[360px] max-w-full pl-3 pr-2 py-1.5 [overflow-wrap:anywhere] hover:brightness-110 transition-[filter] ${surface}`}
         >
             <span className={`absolute left-0 top-0 h-full w-[3px] ${barColor}`} />
             <div className={`truncate text-[13px] font-semibold leading-[1.3] ${siteColor}`}>

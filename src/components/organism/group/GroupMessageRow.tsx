@@ -217,7 +217,7 @@ const ChatImage = memo(function ChatImage({
                     alt=""
                     aria-hidden="true"
                     draggable={false}
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-contain"
                 />
             )}
             <img
@@ -235,7 +235,7 @@ const ChatImage = memo(function ChatImage({
                     if (loaded) setSettled(true);
                 }}
                 onClick={onClick}
-                className="absolute inset-0 w-full h-full object-cover cursor-zoom-in transition-opacity duration-150"
+                className="absolute inset-0 w-full h-full object-contain cursor-zoom-in transition-opacity duration-150"
                 style={{ opacity: loaded ? 1 : 0 }}
             />
         </div>
@@ -697,10 +697,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                 ) : (
                                     m.text && (
                                         <>
-                                            <div
-                                                className={`flex items-end gap-2.5 flex-wrap justify-between ${m.imageUrl ? "px-3 pb-1 pt-2" : ""
-                                                    }`}
-                                            >
+                                            <div className={`flex items-end gap-2.5 flex-wrap justify-between ${m.imageUrl ? "pt-2" : ""}`}>
                                                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere] min-w-0 max-w-full">
                                                     <RichText text={m.text} />
                                                     {m.edited && (

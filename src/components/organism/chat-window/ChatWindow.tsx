@@ -1908,6 +1908,7 @@ import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { useUser } from "@/hooks/useUser";
+import type { User } from "@/types/user";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
@@ -1930,6 +1931,7 @@ import {
 import "./chat-window.css";
 
 const ProfileModal = dynamic(() => import("../profile-modal/ProfileModal"));
+const UserProfileModal = dynamic(() => import("../profile-modal/UserProfileModal"));
 const MediaGallery = dynamic(() => import("../media-gallery/MediaGallery"));
 const ForwardPicker = dynamic(
   () => import("@/components/molecules/forward-picker/ForwardPicker")
@@ -2608,6 +2610,7 @@ export default function ChatWindow() {
   const [replyMessage, setReplyMessage] = useState<any | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  const [sharedProfile, setSharedProfile] = useState<User | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
   const [pickerExpanded, setPickerExpanded] = useState(false);
@@ -2716,6 +2719,7 @@ export default function ChatWindow() {
     setMessages([]);
     setProfileOpen(false);
     setProfileUserId(null);
+    setSharedProfile(null);
     setFirstUnreadId(null);
     setShowScrollButton(false);
     setIsTyping(false);
@@ -3042,15 +3046,20 @@ export default function ChatWindow() {
     setProfileOpen(true);
   }, [otherUser?.id]);
 
+  const closeSharedProfile = useCallback(() => setSharedProfile(null), []);
   const startChatWithUser = useCallback(async (userId: string) => {
-    if (!myUid || userId === myUid) return;
+    if (!myUid || userId === myUid) {
+      closeSharedProfile();
+      return;
+    }
     try {
       const nextChatId = await createOrGetChat(myUid, userId);
       useChatStore.getState().setActiveChat(nextChatId);
+      setSharedProfile((current) => current?.id === userId ? null : current);
     } catch (error) {
       console.error("Open shared profile chat failed:", error);
     }
-  }, [myUid]);
+  }, [myUid, closeSharedProfile]);
 
   const handleDropFile = useCallback((file: File) => {
     composerRef.current?.attachFile(file);
@@ -3678,6 +3687,14 @@ export default function ChatWindow() {
         <ProfileModal userId={profileUserId} onClose={closeProfile} />
       )}
 
+      {sharedProfile && (
+        <UserProfileModal
+          user={sharedProfile}
+          onClose={closeSharedProfile}
+          onWrite={() => startChatWithUser(sharedProfile.id)}
+        />
+      )}
+
       {confirmCopy && (
         <ConfirmDialog
           icon={<Trash2 size={18} className="text-red-400" />}
@@ -3880,7 +3897,7 @@ export default function ChatWindow() {
                 onReact={handleReact}
                 onScrollToMessage={scrollToMessage}
                 onOpenLightbox={openLightbox}
-                onOpenSharedProfile={openProfile}
+                onOpenSharedProfile={setSharedProfile}
                 onStartChat={startChatWithUser}
                 onMediaLoad={handleMediaLoad}
                 onSubmitEdit={submitEdit}

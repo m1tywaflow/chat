@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useState } from "react";
-import { MessageCircle, UserRound } from "lucide-react";
+import { ChevronRight, MessageCircle } from "lucide-react";
 import { findUserByUsername } from "@/lib/firestore/users";
 import type { User } from "@/types/user";
 
@@ -9,7 +9,7 @@ interface Props {
   username: string;
   isMine: boolean;
   myUid: string | null;
-  onOpenProfile: (userId: string) => void;
+  onOpenProfile: (user: User) => void;
   onStartChat: (userId: string) => void;
   onLayout?: () => void;
 }
@@ -62,43 +62,49 @@ const ProfileShareCard = memo(function ProfileShareCard({
   if (!user) return null;
 
   const isOwnProfile = user.id === myUid;
-  const surface = isMine ? "bg-white/[0.14]" : "bg-[#7c5cff]/[0.10]";
-  const accent = isMine ? "text-white/80" : "text-[#b9a8ff]";
+  const surface = isMine
+    ? "border-white/15 bg-black/20"
+    : "border-[#7c5cff]/20 bg-[#7c5cff]/[0.07]";
 
   return (
-    <div className={`mt-2 overflow-hidden rounded-xl border border-white/[0.12] ${surface}`}>
+    <div className={`mt-2 w-[288px] max-w-full overflow-hidden rounded-xl border ${surface}`}>
       <button
         type="button"
-        onClick={() => onOpenProfile(user.id)}
-        className="flex w-full items-center gap-3 p-3 text-left hover:bg-white/[0.06] transition-colors"
+        onClick={() => onOpenProfile(user)}
+        className="group/profile flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-current/[0.05] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current"
       >
         {user.avatar ? (
           <img
             src={user.avatar}
-            alt={user.username}
+            alt=""
             loading="lazy"
             decoding="async"
-            className="h-11 w-11 rounded-full object-cover ring-1 ring-white/15"
+            className="size-10 shrink-0 rounded-full object-cover"
           />
         ) : (
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#7c5cff]/35 font-semibold text-white ring-1 ring-white/15">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#7c5cff]/20 text-sm font-semibold">
             {user.username[0]?.toUpperCase()}
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold">{user.username}</span>
-          <span className={`block truncate text-[11px] ${accent}`}>@{user.username}</span>
-          {user.bio && <span className="mt-0.5 block truncate text-[11px] opacity-70">{user.bio}</span>}
+          <span className="block truncate text-sm font-semibold leading-5">@{user.username}</span>
+          {user.bio && (
+            <span className="mt-0.5 block truncate text-xs leading-4 opacity-75">{user.bio}</span>
+          )}
         </span>
-        <UserRound size={17} className="shrink-0 opacity-60" />
+        <ChevronRight
+          size={16}
+          aria-hidden="true"
+          className="shrink-0 opacity-60 transition-transform group-hover/profile:translate-x-0.5"
+        />
       </button>
       {!isOwnProfile && myUid && (
         <button
           type="button"
           onClick={() => onStartChat(user.id)}
-          className="flex w-full items-center justify-center gap-2 border-t border-white/[0.10] py-2 text-[12px] font-medium text-[#c2b5ff] hover:bg-white/[0.06] transition-colors"
+          className="flex w-full items-center justify-center gap-1.5 border-t border-current/10 px-3 py-2 text-xs font-medium transition-colors hover:bg-current/[0.05] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current"
         >
-          <MessageCircle size={14} />
+          <MessageCircle size={14} aria-hidden="true" />
           Chat
         </button>
       )}
