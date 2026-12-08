@@ -5,10 +5,10 @@ import { Check, CheckCheck, Clock } from "lucide-react";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { isRemovedMellSticker } from "@/lib/stickers";
 import { cloudSticker } from "@/lib/stickerPacks";
+import { MESSAGE_TOKEN_RE } from "@/lib/mentions";
 import Image from "next/image";
 import StickerVideo from "@/components/atoms/StickerVideo";
 
-const RICH_SPLIT_RE = /(::[\w-]+::|https?:\/\/[^\s<>"]+)/gi;
 const STICKER_TOKEN_MATCH_RE = /^::([\w-]+)::$/;
 const STICKER_TOKEN_ONLY_RE = /^(?:\s*::[\w-]+::\s*)+$/;
 const URL_PART_RE = /^https?:\/\//i;
@@ -119,10 +119,17 @@ export const RichText = memo(function RichText({
     text: string;
     variant?: "inline" | "large";
 }) {
-    const parts = text.split(RICH_SPLIT_RE);
+    const parts = text.split(MESSAGE_TOKEN_RE);
     return (
         <>
             {parts.map((part, i) => {
+                if (i % 2 === 1 && part.startsWith("@")) {
+                    return (
+                        <span key={i} className="rounded bg-violet-500/25 px-0.5 font-semibold">
+                            {part}
+                        </span>
+                    );
+                }
                 const match = part.match(STICKER_TOKEN_MATCH_RE);
                 if (match) {
                     if (isRemovedMellSticker(match[1])) {

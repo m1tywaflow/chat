@@ -28,6 +28,8 @@ import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
 import { getCustomEmoji } from "@/lib/customEmoji";
+import { extractMentionUsernames } from "@/lib/mentions";
+import { getUserById } from "@/lib/firestore/users";
 import {
   ensureSavedChat,
   getSavedChatId,
@@ -119,9 +121,16 @@ export async function sendMessage(
   const [uid1, uid2] = chatId.split("_");
   const otherUid = uid1 === myUid ? uid2 : uid1;
 
-  if (chatId === getSavedChatId(myUid)) await ensureSavedChat(myUid);
+  const isSaved = chatId === getSavedChatId(myUid);
+  if (isSaved) await ensureSavedChat(myUid);
 
-  const docRef = await addDoc(collection(db, "chats", chatId, "messages"), {
+  const usernames = isSaved ? [] : extractMentionUsernames(text);
+  const recipient = otherUid && usernames.length ? await getUserById(otherUid) : null;
+  const mentionsRecipient = usernames.includes(recipient?.username?.toLowerCase() ?? "");
+  const chatRef = doc(db, "chats", chatId);
+  const docRef = doc(collection(chatRef, "messages"));
+  const batch = writeBatch(db);
+  batch.set(docRef, {
     senderId: myUid,
     text: text.trim(),
     imageUrl: imageUrl || null,
@@ -144,13 +153,24 @@ export async function sendMessage(
     lastMessageTime: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-  if (otherUid !== myUid) {
+  if (!isSaved && otherUid && otherUid !== myUid) {
     chatUpdate[`unreadCount.${otherUid}`] = increment(1);
+    if (mentionsRecipient) {
+      chatUpdate[`unreadMentionCounts.${otherUid}`] = increment(1);
+    }
   }
 
-  await updateDoc(doc(db, "chats", chatId), chatUpdate);
+  batch.update(chatRef, chatUpdate);
+  await batch.commit();
 
   return docRef.id;
+}
+
+export async function markChatAsRead(chatId: string, uid: string, hasUnreadMentions: boolean) {
+  await updateDoc(doc(db, "chats", chatId), {
+    [`unreadCount.${uid}`]: 0,
+    ...(hasUnreadMentions ? { [`unreadMentionCounts.${uid}`]: 0 } : {}),
+  });
 }
 const MESSAGES_PAGE_SIZE = 50;
 
@@ -241,6 +261,7 @@ function sameChatRow(a: any, b: any) {
     a.participant === b.participant &&
     a.lastMessage === b.lastMessage &&
     a.unreadCount === b.unreadCount &&
+    a.unreadMentionCount === b.unreadMentionCount &&
     a.deleted === b.deleted &&
     sameTime(a.lastMessageTime, b.lastMessageTime) &&
     sameFlags(a.typing, b.typing)
@@ -421,6 +442,7 @@ export function subscribeToUserChats(
         lastMessageTime:
           chat.lastMessageTime || lastKnownTime.get(d.id) || null,
         unreadCount,
+        unreadMentionCount: isSaved ? 0 : chat.unreadMentionCounts?.[myUid] || 0,
         typing: isSaved ? {} : activeFlags(chat.typing),
         deleted: isSaved ? false : chat.deleted?.[myUid] || false,
       };

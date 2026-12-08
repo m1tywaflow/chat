@@ -382,6 +382,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   );
   const visibleRef = useRef(isWindowVisible);
   const unreadRef = useRef(0);
+  const hasUnreadMentionsRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const hasMoreRef = useRef(false);
   const jumpingRef = useRef(false);
@@ -389,6 +390,14 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
 
   const scrollLocked = Boolean(msgMenu) || Boolean(pickerOpenId);
+
+  const clearUnread = useCallback(() => {
+    if (!groupId || !myUid) return;
+    const hasUnreadMentions = hasUnreadMentionsRef.current;
+    unreadRef.current = 0;
+    hasUnreadMentionsRef.current = false;
+    markGroupAsRead(groupId, myUid, hasUnreadMentions).catch(() => { });
+  }, [groupId, myUid]);
 
   useLayoutEffect(() => {
     myUidRef.current = myUid;
@@ -569,28 +578,19 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
         const unread = data?.unreadCounts?.[myUid] || 0;
         unreadRef.current = unread;
-        if (unread > 0 && visibleRef.current) {
-          unreadRef.current = 0;
-          markGroupAsRead(groupId, myUid).catch(() => { });
-        }
+        hasUnreadMentionsRef.current = (data?.unreadMentionCounts?.[myUid] ?? 0) > 0;
+        if (visibleRef.current && (unread > 0 || hasUnreadMentionsRef.current)) clearUnread();
       },
       (error) => {
         console.error("Group listener failed:", error);
       }
     );
     return () => unsub();
-  }, [groupId, myUid]);
+  }, [groupId, myUid, clearUnread]);
 
   useEffect(() => {
-    if (!isWindowVisible || !groupId || !myUid || unreadRef.current <= 0) return;
-    unreadRef.current = 0;
-    markGroupAsRead(groupId, myUid).catch(() => { });
-  }, [isWindowVisible, groupId, myUid]);
-
-  useEffect(() => {
-    if (!groupId || !myUid || !visibleRef.current) return;
-    markGroupAsRead(groupId, myUid).catch(() => { });
-  }, [groupId, myUid]);
+    if (isWindowVisible && (unreadRef.current > 0 || hasUnreadMentionsRef.current)) clearUnread();
+  }, [isWindowVisible, clearUnread]);
 
   useEffect(() => {
     if (typingUsers.length === 0) return;

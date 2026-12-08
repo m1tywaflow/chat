@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 
 export function usePresence(uid: string | null) {
   useEffect(() => {
@@ -10,35 +10,29 @@ export function usePresence(uid: string | null) {
 
     const userRef = doc(db, "users", uid);
 
-    async function setOnline() {
-      await setDoc(
+    function setPresence(online: boolean) {
+      if (auth.currentUser?.uid !== uid) return;
+      void setDoc(
         userRef,
-        { online: true, lastSeen: serverTimestamp() },
+        { online, lastSeen: serverTimestamp() },
         { merge: true }
-      );
+      ).catch((error: unknown) => {
+        if (auth.currentUser?.uid === uid) console.warn("Presence update failed:", error);
+      });
     }
 
-    async function setOffline() {
-      await setDoc(
-        userRef,
-        { online: false, lastSeen: serverTimestamp() },
-        { merge: true }
-      );
-    }
-
-    setOnline();
+    setPresence(true);
 
     const heartbeat = setInterval(() => {
-      if (document.visibilityState === "visible") setOnline();
+      if (document.visibilityState === "visible") setPresence(true);
     }, 60_000);
 
     function handleVisibilityChange() {
-      if (document.visibilityState === "hidden") setOffline();
-      else setOnline();
+      setPresence(document.visibilityState === "visible");
     }
 
     function handleBeforeUnload() {
-      setOffline();
+      setPresence(false);
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -48,7 +42,7 @@ export function usePresence(uid: string | null) {
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      setOffline();
+      setPresence(false);
     };
   }, [uid]);
 }

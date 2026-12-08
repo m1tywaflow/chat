@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { deleteApp, initializeApp } from "firebase/app";
+import {
+  arrayUnion,
+  collection,
+  connectFirestoreEmulator,
+  deleteDoc,
+  doc,
+  getDocFromServer,
+  getDocsFromServer,
+  getFirestore,
+  increment,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+
+const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
+if (endpoint && !/^127\.0\.0\.1:\d+$/.test(endpoint)) {
+  throw new Error("Set FIRESTORE_EMULATOR_HOST to a local Firestore emulator loaded with firestore.rules.");
+}
+const projectId = process.env.GCLOUD_PROJECT || "demo-chatik";
+if (endpoint && !projectId.startsWith("demo-")) throw new Error("Use a demo project ID.");
+
+const apps = [];
+const runId = randomUUID().slice(0, 8);
+const ownerId = `owner-${runId}`;
+const memberId = `member-${runId}`;
+const outsiderId = `outsider-${runId}`;
+
+function client(uid) {
+  if (!endpoint) return;
+  const [host, port] = endpoint.split(":");
+  const app = initializeApp({ projectId }, uid || "guest");
+  apps.push(app);
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, host, Number(port), uid ? { mockUserToken: { sub: uid } } : {});
+  return db;
+}
+
+const owner = client(ownerId);
+const member = client(memberId);
+const outsider = client(outsiderId);
+const guest = client();
+const denied = (operation) => assert.rejects(operation, { code: "permission-denied" });
+after(() => Promise.all(apps.map(deleteApp)));
+const rulesTest = (name, body) => test(name, { skip: !endpoint }, body);
+
+rulesTest("profile links stay public while drafts belong to one user", async () => {
+  await setDoc(doc(owner, "users", ownerId), { username: "test_user" });
+  assert.equal((await getDocFromServer(doc(guest, "users", ownerId))).exists(), true);
+  await setDoc(doc(owner, "users", ownerId, "drafts", "chat"), { text: "draft" });
+  await denied(getDocFromServer(doc(member, "users", ownerId, "drafts", "chat")));
+  await denied(updateDoc(doc(member, "users", ownerId), { online: false }));
+});
+
+rulesTest("personal chat members can read and react, while edits stay with the author", async () => {
+  const chatId = [ownerId, memberId].sort().join("_");
+  const ownerChat = doc(owner, "chats", chatId);
+  const memberChat = doc(member, "chats", chatId);
+  const message = doc(ownerChat, "messages", "message");
+  const memberMessage = doc(memberChat, "messages", "message");
+  await setDoc(ownerChat, { id: chatId, participantIds: [ownerId, memberId], typing: {} });
+  const batch = writeBatch(owner);
+  batch.set(message, { senderId: ownerId, text: "@test_user", createdAt: serverTimestamp() });
+  batch.update(ownerChat, {
+    lastMessage: "@test_user",
+    [`unreadCount.${memberId}`]: increment(1),
+    [`unreadMentionCounts.${memberId}`]: increment(1),
+  });
+  await batch.commit();
+  await denied(getDocFromServer(doc(outsider, "chats", chatId)));
+  await denied(updateDoc(memberChat, { participantIds: [memberId, outsiderId] }));
+  await denied(updateDoc(memberMessage, { text: "changed", edited: true }));
+  await updateDoc(memberMessage, { readBy: arrayUnion(memberId) });
+  await updateDoc(memberMessage, { "reactions.heart": arrayUnion(memberId) });
+  await updateDoc(memberChat, {
+    [`unreadCount.${memberId}`]: 0,
+    [`unreadMentionCounts.${memberId}`]: 0,
+  });
+  await updateDoc(message, { text: "edited", edited: true });
+
+  const call = doc(owner, "calls", `call-${runId}`);
+  await setDoc(call, {
+    id: call.id, callerId: ownerId, calleeId: memberId, chatId,
+    roomName: "test-room", type: "audio", status: "ringing",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  const incoming = query(collection(member, "calls"),
+    where("calleeId", "==", memberId), where("status", "==", "ringing"));
+  assert.equal((await getDocsFromServer(incoming)).size, 1);
+  await denied(updateDoc(call, { status: "accepted", updatedAt: serverTimestamp() }));
+  await updateDoc(doc(member, "calls", call.id), { status: "accepted", updatedAt: serverTimestamp() });
+  await updateDoc(call, { status: "ended", updatedAt: serverTimestamp() });
+});
+
+rulesTest("group membership and mention counters follow separate permissions", async () => {
+  const groupId = `group-${runId}`;
+  const ownerGroup = doc(owner, "groups", groupId);
+  const memberGroup = doc(member, "groups", groupId);
+  await setDoc(ownerGroup, {
+    ownerId, ownerName: "Owner", admins: [ownerId], members: [ownerId, memberId],
+    memberCount: 2, unreadCounts: {}, createdAt: serverTimestamp(),
+  });
+  const myGroups = query(collection(member, "groups"), where("members", "array-contains", memberId));
+  assert.equal((await getDocsFromServer(myGroups)).size, 1);
+  await denied(updateDoc(memberGroup, { admins: [ownerId, memberId] }));
+  await denied(updateDoc(memberGroup, { members: [ownerId, memberId, outsiderId], memberCount: 3 }));
+  await denied(getDocFromServer(doc(outsider, "groups", groupId)));
+
+  const message = doc(ownerGroup, "messages", "mention");
+  const batch = writeBatch(owner);
+  batch.set(message, {
+    senderId: ownerId, senderName: "Owner", text: "@member",
+    imageUrl: "https://example.com/image.jpg", imageWidth: 100, imageHeight: 100,
+    mentionedMemberIds: [memberId], createdAt: serverTimestamp(),
+    readBy: [ownerId], reactions: {},
+  });
+  batch.update(ownerGroup, {
+    lastMessage: {
+      messageId: message.id, senderId: ownerId, senderName: "Owner",
+      text: "@member", type: "image", createdAt: serverTimestamp(),
+    },
+    [`unreadCounts.${memberId}`]: increment(1),
+    [`unreadMentionCounts.${memberId}`]: increment(1),
+  });
+  await batch.commit();
+  const received = await getDocFromServer(memberGroup);
+  assert.equal(received.data().unreadMentionCounts[memberId], 1);
+  const memberMessage = doc(memberGroup, "messages", message.id);
+  await denied(updateDoc(memberMessage, { text: "changed", edited: true }));
+  await updateDoc(memberMessage, { readBy: arrayUnion(memberId), lastReadBy: memberId });
+  await updateDoc(memberGroup, {
+    [`unreadCounts.${memberId}`]: 0,
+    [`unreadMentionCounts.${memberId}`]: 0,
+  });
+
+  await updateDoc(ownerGroup, {
+    members: [memberId], admins: [memberId], memberCount: 1,
+    ownerId: memberId, ownerName: "Member", memberChange: { memberId: ownerId, action: "remove" },
+  });
+  await denied(getDocFromServer(ownerGroup));
+  await updateDoc(memberGroup, { deleting: true });
+  await deleteDoc(doc(memberGroup, "messages", message.id));
+  await deleteDoc(memberGroup);
+});
+
+rulesTest("channel comments and viewer records stay within their authorized operations", async () => {
+  const channelId = `channel-${runId}`;
+  const ownerChannel = doc(owner, "channels", channelId);
+  const memberChannel = doc(member, "channels", channelId);
+  const ownerPost = doc(ownerChannel, "posts", "post");
+  const memberPost = doc(memberChannel, "posts", "post");
+  await setDoc(ownerChannel, { ownerId, subscriberCount: 1 });
+  await setDoc(ownerPost, {
+    authorId: ownerId, text: "Post", createdAt: serverTimestamp(),
+    reactions: {}, commentCount: 0, views: 0,
+  });
+
+  let batch = writeBatch(member);
+  batch.set(doc(memberChannel, "subscribers", memberId), { uid: memberId, subscribedAt: serverTimestamp() });
+  batch.update(memberChannel, { subscriberCount: increment(1) });
+  await batch.commit();
+  await updateDoc(memberChannel, { [`unreadCounts.${memberId}`]: 0 });
+
+  batch = writeBatch(member);
+  const comment = doc(memberPost, "comments", "comment");
+  batch.set(comment, { authorId: memberId, text: "Reply", createdAt: serverTimestamp(), reactions: {} });
+  batch.update(memberPost, { commentCount: increment(1) });
+  await batch.commit();
+  await denied(updateDoc(doc(outsider, "channels", channelId, "posts", "post", "comments", "comment"), {
+    text: "changed",
+  }));
+  await updateDoc(comment, { "reactions.heart": arrayUnion(memberId) });
+  await denied(updateDoc(memberPost, { views: increment(1) }));
+
+  batch = writeBatch(member);
+  batch.set(doc(memberPost, "viewers", memberId), { uid: memberId, viewedAt: serverTimestamp() });
+  batch.update(memberPost, { views: increment(1) });
+  await batch.commit();
+  await denied(getDocFromServer(doc(guest, "channels", channelId, "posts", "post", "viewers", memberId)));
+  await deleteDoc(doc(ownerPost, "viewers", memberId));
+
+  const poll = doc(ownerChannel, "posts", "poll");
+  await setDoc(poll, {
+    authorId: ownerId, text: "Poll", createdAt: serverTimestamp(),
+    reactions: {}, commentCount: 0, views: 0, type: "poll",
+    poll: {
+      question: "Which option?",
+      options: Array.from({ length: 10 }, (_, index) => ({ id: `o${index}`, label: `Option ${index}` })),
+      multiple: false,
+    },
+    pollVotes: Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`o${index}`, []])),
+  });
+  await updateDoc(doc(memberChannel, "posts", poll.id), { "pollVotes.o9": arrayUnion(memberId) });
+});

@@ -309,6 +309,7 @@ import { useGroupStore } from "@/store/group-store";
 import { useChatStore } from "@/store/chat-store";
 import { openConversation } from "@/lib/mergeConversations";
 import TypingLabel from "@/components/atoms/TypingLabel";
+import UnreadMentionBadge from "@/components/atoms/UnreadMentionBadge";
 import { useUser } from "@/hooks/useUser";
 
 const ACTIVE_ROW_BG =
@@ -570,6 +571,7 @@ function GroupItem({
               "No messages yet"
             )}
           </p>
+          {myUid && <UnreadMentionBadge count={group.unreadMentionCounts?.[myUid]} />}
           {unreadCount > 0 && (
             <span
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"

@@ -9,6 +9,7 @@ import {
   subscribeToUserChats,
   createOrGetChat,
   togglePinChat,
+  markChatAsRead,
 } from "@/lib/firestore/chats";
 import { findUserByUsername, searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
 import { getUsernameFromProfileLink } from "@/lib/profile-links";
@@ -348,9 +349,8 @@ export default function SideBar() {
 
   async function handleMarkRead(chatId: string) {
     if (!firebaseUser) return;
-    await updateDoc(doc(db, "chats", chatId), {
-      [`unreadCount.${firebaseUser.uid}`]: 0,
-    });
+    const chat = chats.find((item) => item.id === chatId);
+    await markChatAsRead(chatId, firebaseUser.uid, (chat?.unreadMentionCount ?? 0) > 0);
     setCtxMenu(null);
   }
 

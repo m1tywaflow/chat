@@ -1,6 +1,3 @@
-// Group-only policy. This repository has no source-controlled rules for the
-// other application collections, so this file must be merged into the
-// deployed complete ruleset; it is not safe to deploy by itself.
 rules_version = '2';
 
 service cloud.firestore {
@@ -9,360 +6,852 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function chatPath(chatId) {
+      return /databases/$(database)/documents/chats/$(chatId);
+    }
+
     function groupPath(groupId) {
       return /databases/$(database)/documents/groups/$(groupId);
     }
 
-    function messagePath(groupId, messageId) {
+    function channelPath(channelId) {
+      return /databases/$(database)/documents/channels/$(channelId);
+    }
+
+    function isChatParticipant(chatId) {
+      return signedIn()
+        && exists(chatPath(chatId))
+        && request.auth.uid in get(chatPath(chatId)).data.participantIds;
+    }
+
+    function isGroupMember(groupId) {
+      return signedIn()
+        && exists(groupPath(groupId))
+        && request.auth.uid in get(groupPath(groupId)).data.members;
+    }
+
+    function isGroupOwner(groupId) {
+      return isGroupMember(groupId)
+        && get(groupPath(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    function isGroupAdmin() {
+      return resource.data.ownerId == request.auth.uid
+        || request.auth.uid in resource.data.admins;
+    }
+
+    function isChannelOwner(channelId) {
+      return signedIn()
+        && exists(channelPath(channelId))
+        && get(channelPath(channelId)).data.ownerId == request.auth.uid;
+    }
+
+    function isChannelSubscriber(channelId, uid) {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/channels/$(channelId)/subscribers/$(uid)
+        );
+    }
+
+    function validVoice(data) {
+      return !data.keys().hasAny(['voiceUrl'])
+        || data.voiceUrl == null
+        || (
+          data.voiceUrl is string
+          && data.duration is number
+          && data.duration > 0
+          && data.duration <= 300
+          && data.waveform is list
+          && data.waveform.size() <= 100
+        );
+    }
+
+    function validForwardedFrom(data) {
+      return !data.keys().hasAny(['forwardedFrom'])
+        || (
+          data.forwardedFrom is map
+          && data.forwardedFrom.keys().hasOnly([
+            'sourceType',
+            'sourceName',
+            'chatId',
+            'channelId',
+            'groupId',
+            'messageId',
+            'postId',
+            'senderId',
+            'senderName'
+          ])
+          && data.forwardedFrom.keys().hasAll(['sourceType', 'senderId'])
+          && data.forwardedFrom.sourceType in ['chat', 'group', 'channel']
+          && data.forwardedFrom.senderId is string
+          && (
+            data.forwardedFrom.get('sourceName', null) == null
+            || data.forwardedFrom.get('sourceName', null) is string
+          )
+          && (
+            data.forwardedFrom.get('chatId', null) == null
+            || data.forwardedFrom.get('chatId', null) is string
+          )
+          && (
+            data.forwardedFrom.get('channelId', null) == null
+            || data.forwardedFrom.get('channelId', null) is string
+          )
+          && (
+            data.forwardedFrom.get('groupId', null) == null
+            || data.forwardedFrom.get('groupId', null) is string
+          )
+          && (
+            data.forwardedFrom.get('messageId', null) == null
+            || data.forwardedFrom.get('messageId', null) is string
+          )
+          && (
+            data.forwardedFrom.get('postId', null) == null
+            || data.forwardedFrom.get('postId', null) is string
+          )
+          && (
+            data.forwardedFrom.get('senderName', null) == null
+            || data.forwardedFrom.get('senderName', null) is string
+          )
+        );
+    }
+
+    function validPoll(data) {
+      return data.type == 'poll'
+        && data.poll is map
+        && data.pollVotes is map
+        && data.poll.keys().hasOnly([
+          'question',
+          'options',
+          'multiple',
+          'quiz',
+          'correctOptionId'
+        ])
+        && data.poll.question is string
+        && data.poll.question.size() > 0
+        && data.poll.question.size() <= 200
+        && data.poll.options is list
+        && data.poll.options.size() >= 2
+        && data.poll.options.size() <= 10
+        && data.poll.multiple is bool
+        && data.poll.get('quiz', false) is bool
+        && (
+          (
+            data.poll.get('quiz', false) == false
+            && !data.poll.keys().hasAny(['correctOptionId'])
+          )
+          || (
+            data.poll.get('quiz', false) == true
+            && data.poll.multiple == false
+            && data.poll.get('correctOptionId', null) is string
+            && data.poll.correctOptionId in data.pollVotes
+          )
+        );
+    }
+
+    function validCallLog(data) {
+      return data.type == 'call'
+        && data.callType in ['audio', 'video']
+        && data.callStatus in ['completed', 'cancelled', 'declined']
+        && data.duration is number
+        && data.duration >= 0
+        && data.duration <= 86400
+        && data.text == '';
+    }
+
+    function votesOf(votes, key) {
+      return votes.get(key, []);
+    }
+
+    function totalVotes(votes) {
+      return votesOf(votes, 'o0').size()
+        + votesOf(votes, 'o1').size()
+        + votesOf(votes, 'o2').size()
+        + votesOf(votes, 'o3').size()
+        + votesOf(votes, 'o4').size()
+        + votesOf(votes, 'o5').size()
+        + votesOf(votes, 'o6').size()
+        + votesOf(votes, 'o7').size()
+        + votesOf(votes, 'o8').size()
+        + votesOf(votes, 'o9').size();
+    }
+
+    function hasVoted(votes) {
+      return votesOf(votes, 'o0').hasAny([request.auth.uid])
+        || votesOf(votes, 'o1').hasAny([request.auth.uid])
+        || votesOf(votes, 'o2').hasAny([request.auth.uid])
+        || votesOf(votes, 'o3').hasAny([request.auth.uid])
+        || votesOf(votes, 'o4').hasAny([request.auth.uid])
+        || votesOf(votes, 'o5').hasAny([request.auth.uid])
+        || votesOf(votes, 'o6').hasAny([request.auth.uid])
+        || votesOf(votes, 'o7').hasAny([request.auth.uid])
+        || votesOf(votes, 'o8').hasAny([request.auth.uid])
+        || votesOf(votes, 'o9').hasAny([request.auth.uid]);
+    }
+
+    function quizVoteOk(newVotes, oldVotes) {
+      return !hasVoted(oldVotes)
+        && totalVotes(newVotes) == totalVotes(oldVotes) + 1;
+    }
+
+    function voteListOk(newVotes, oldVotes, key) {
+      return !(key in newVotes)
+        || newVotes[key] == oldVotes[key]
+        || (
+          key in oldVotes
+          && newVotes[key] is list
+          && newVotes[key].size() == newVotes[key].toSet().size()
+          && newVotes[key].toSet().difference(oldVotes[key].toSet())
+            .hasOnly([request.auth.uid])
+          && oldVotes[key].toSet().difference(newVotes[key].toSet())
+            .hasOnly([request.auth.uid])
+        );
+    }
+
+    function validPollVoteChange() {
+      let newVotes = request.resource.data.pollVotes;
+      let oldVotes = resource.data.pollVotes;
+      return resource.data.get('type', null) == 'poll'
+        && newVotes is map
+        && oldVotes is map
+        && newVotes.keys().toSet() == oldVotes.keys().toSet()
+        && voteListOk(newVotes, oldVotes, 'o0')
+        && voteListOk(newVotes, oldVotes, 'o1')
+        && voteListOk(newVotes, oldVotes, 'o2')
+        && voteListOk(newVotes, oldVotes, 'o3')
+        && voteListOk(newVotes, oldVotes, 'o4')
+        && voteListOk(newVotes, oldVotes, 'o5')
+        && voteListOk(newVotes, oldVotes, 'o6')
+        && voteListOk(newVotes, oldVotes, 'o7')
+        && voteListOk(newVotes, oldVotes, 'o8')
+        && voteListOk(newVotes, oldVotes, 'o9')
+        && (
+          resource.data.poll.get('quiz', false) == false
+          || quizVoteOk(newVotes, oldVotes)
+        );
+    }
+
+    function fieldsChanged() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function ownMapEntryChanged(field) {
+      return request.resource.data.get(field, {})
+        .diff(resource.data.get(field, {})).affectedKeys()
+        .hasOnly([request.auth.uid]);
+    }
+
+    function ownReadReceipt() {
+      let before = resource.data.get('readBy', []);
+      let after = request.resource.data.readBy;
+      return after is list
+        && after.hasAll(before)
+        && after.hasOnly(before.concat([request.auth.uid]))
+        && after.hasAny([request.auth.uid])
+        && after.size() == after.toSet().size()
+        && request.resource.data.get('lastReadBy', request.auth.uid) == request.auth.uid;
+    }
+
+    function validAuthorEditOrRemoval() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.senderId == request.auth.uid
+        && resource.data.get('deleted', false) == false
+        && (
+          (changed.hasOnly(['text', 'edited'])
+            && request.resource.data.text is string
+            && request.resource.data.edited == true)
+          || (changed.hasOnly(['deleted', 'text', 'imageUrl', 'voiceUrl'])
+            && request.resource.data.deleted == true
+            && request.resource.data.text == ''
+            && request.resource.data.get('imageUrl', null) == null
+            && request.resource.data.get('voiceUrl', null) == null)
+        );
+    }
+
+    function validMessageUpdate(groupMessage) {
+      let changed = fieldsChanged();
+      return changed.hasAny(['pollVotes'])
+        ? (groupMessage
+          && changed.hasOnly(['pollVotes'])
+          && resource.data.get('deleted', false) == false
+          && validPollVoteChange())
+        : ((changed.hasOnly(['readBy', 'lastReadBy']) && ownReadReceipt())
+          || (changed.hasOnly(groupMessage ? ['reactions', 'reactionChange'] : ['reactions'])
+            && request.resource.data.reactions is map)
+          || validAuthorEditOrRemoval());
+    }
+
+    function validChatUpdate(chatId) {
+      let changed = fieldsChanged();
+      let before = resource.data.participantIds;
+      let after = request.resource.data.participantIds;
+      return after is list
+        && before.size() == after.size()
+        && before.toSet() == after.toSet()
+        && changed.hasOnly([
+          'id', 'participantIds', 'lastMessage', 'lastMessageTime', 'updatedAt',
+          'typing', 'deleted', 'unreadCount', 'unreadMentionCounts',
+          'wallpaper', 'pinnedMessages', 'pinnedMessage'
+        ])
+        && request.resource.data.get('id', chatId) == chatId
+        && ownMapEntryChanged('deleted')
+        && (ownMapEntryChanged('typing') || request.resource.data.get('typing', {}) == {})
+        && request.resource.data.get('unreadCount', {}).keys().hasOnly(after)
+        && request.resource.data.get('unreadMentionCounts', {}).keys().hasOnly(after);
+    }
+
+    function validGroupMemberState() {
+      let data = request.resource.data;
+      return data.members is list && data.admins is list
+        && data.members.size() == data.members.toSet().size()
+        && data.admins.size() == data.admins.toSet().size()
+        && data.memberCount == data.members.size()
+        && data.members.hasAll(data.admins)
+        && data.admins.hasAny([data.ownerId]);
+    }
+
+    function validGroupMemberRemoval() {
+      let after = request.resource.data;
+      let before = resource.data;
+      let memberId = after.memberChange.memberId;
+      return fieldsChanged().hasOnly([
+          'members', 'admins', 'memberCount', 'memberChange', 'ownerId',
+          'ownerName', 'unreadCounts', 'unreadMentionCounts'
+        ])
+        && after.memberChange.action == 'remove'
+        && before.members.hasAny([memberId])
+        && after.members == before.members.removeAll([memberId])
+        && validGroupMemberState()
+        && after.get('unreadCounts', {}).diff(before.get('unreadCounts', {}))
+          .affectedKeys().hasOnly([memberId])
+        && !after.get('unreadCounts', {}).keys().hasAny([memberId])
+        && after.get('unreadMentionCounts', {}).diff(before.get('unreadMentionCounts', {}))
+          .affectedKeys().hasOnly([memberId])
+        && !after.get('unreadMentionCounts', {}).keys().hasAny([memberId])
+        && (
+          (memberId == before.ownerId
+            && request.auth.uid == memberId
+            && after.admins.toSet() == before.admins.removeAll([memberId])
+              .concat([after.ownerId]).toSet())
+          || (memberId != before.ownerId
+            && (memberId == request.auth.uid || request.auth.uid == before.ownerId
+              || (isGroupAdmin() && !before.admins.hasAny([memberId])))
+            && after.ownerId == before.ownerId
+            && after.ownerName == before.ownerName
+            && after.admins == before.admins.removeAll([memberId]))
+        );
+    }
+
+    function groupMessagePath(groupId, messageId) {
       return /databases/$(database)/documents/groups/$(groupId)/messages/$(messageId);
     }
 
-    function groupExists(groupId) {
-      return exists(groupPath(groupId));
+    function validGroupSendSummary(groupId) {
+      let last = request.resource.data.lastMessage;
+      let message = getAfter(groupMessagePath(groupId, last.messageId)).data;
+      let recipients = message.get('mentionedMemberIds', []);
+      let after = request.resource.data.get('unreadMentionCounts', {});
+      let changed = after.diff(resource.data.get('unreadMentionCounts', {})).affectedKeys();
+      return last.senderId == request.auth.uid
+        && last.createdAt == request.time
+        && message.senderId == request.auth.uid
+        && message.createdAt == request.time
+        && message.text == last.text
+        && recipients is list
+        && recipients.hasOnly(resource.data.members)
+        && !recipients.hasAny([request.auth.uid])
+        && after.keys().hasOnly(resource.data.members)
+        && after.keys().hasAll(recipients)
+        && changed.hasAll(recipients)
+        && changed.hasOnly(recipients)
+        && request.resource.data.get('unreadCounts', {}).keys().hasOnly(resource.data.members);
     }
 
-    function groupData(groupId) {
-      return get(groupPath(groupId)).data;
+    function validGroupSettingsUpdate(changed) {
+      let after = request.resource.data;
+      let before = resource.data;
+      return changed.hasAny(['members', 'admins', 'memberCount', 'memberChange', 'ownerId', 'ownerName'])
+        ? ((changed.hasOnly(['members', 'memberCount'])
+          && isGroupAdmin()
+          && after.members.hasAll(before.members)
+          && validGroupMemberState())
+          || (changed.hasOnly(['admins'])
+            && request.auth.uid == before.ownerId
+            && validGroupMemberState())
+          || (after.get('memberChange', null) != null
+            && changed.hasAny(['members']) && validGroupMemberRemoval()))
+        : ((changed.hasOnly(['name', 'avatarUrl']) && isGroupAdmin())
+          || (changed.hasOnly(['deleting'])
+            && request.auth.uid == before.ownerId && after.deleting is bool)
+          || (changed.hasOnly(['typing']) && ownMapEntryChanged('typing'))
+          || changed.hasOnly(['wallpaper', 'pinnedMessages', 'pinnedMessage', 'lastMessage'])
+          || (changed.hasOnly(['unreadCounts', 'unreadMentionCounts'])
+            && ownMapEntryChanged('unreadCounts') && ownMapEntryChanged('unreadMentionCounts')
+            && after.get('unreadCounts', {}).get(request.auth.uid, -1) == 0
+            && (after.get('unreadMentionCounts', {}) == before.get('unreadMentionCounts', {})
+              || after.get('unreadMentionCounts', {}).get(request.auth.uid, 0) == 0)));
     }
 
-    function isMember(groupId) {
-      return signedIn() && groupExists(groupId)
-        && groupData(groupId).members.hasAny([request.auth.uid]);
+    function validGroupUpdate(groupId) {
+      let changed = fieldsChanged();
+      return changed.hasAny(['lastMessage'])
+          && changed.hasAny(['unreadCounts', 'unreadMentionCounts'])
+        ? changed.hasOnly(['lastMessage', 'unreadCounts', 'unreadMentionCounts'])
+          && validGroupSendSummary(groupId)
+        : validGroupSettingsUpdate(changed);
     }
 
-    function isOwner(groupId) {
-      return signedIn() && groupExists(groupId)
-        && groupData(groupId).ownerId == request.auth.uid;
+    function validGroupMentionMessage(groupId, messageId) {
+      let last = getAfter(groupPath(groupId)).data.lastMessage;
+      return last.messageId == messageId && last.createdAt == request.time;
     }
 
-    function isAdmin(groupId) {
-      return isOwner(groupId)
-        || (isMember(groupId)
-          && groupData(groupId).admins.hasAny([request.auth.uid]));
+    function validGroupMessageCreation(groupId, messageId, data) {
+      let group = get(groupPath(groupId)).data;
+      let recipients = data.get('mentionedMemberIds', []);
+      return group.get('deleting', false) == false
+        && data.createdAt == request.time
+        && data.readBy == [request.auth.uid]
+        && data.reactions.size() == 0
+        && recipients is list
+        && recipients.size() == recipients.toSet().size()
+        && recipients.hasOnly(group.members)
+        && !recipients.hasAny([request.auth.uid])
+        && (recipients.size() == 0 || validGroupMentionMessage(groupId, messageId));
     }
 
-    function isActiveGroup(groupId) {
-      return groupExists(groupId)
-        && (!groupData(groupId).keys().hasAny(['deleting'])
-          || groupData(groupId).deleting != true);
+    function validChannelCounters(channelId, postId) {
+      let after = request.resource.data;
+      let before = resource.data;
+      let changed = fieldsChanged();
+      let viewer = /databases/$(database)/documents/channels/$(channelId)/posts/$(postId)/viewers/$(request.auth.uid);
+      return changed.hasAny(['views'])
+        ? (changed.hasOnly(['views'])
+          && after.views == before.get('views', 0) + 1
+          && !exists(viewer) && existsAfter(viewer))
+        : (changed.hasOnly(['commentCount'])
+          && after.commentCount is int && after.commentCount >= 0
+          && ((after.commentCount == before.get('commentCount', 0) + 1
+              && isChannelSubscriber(channelId, request.auth.uid))
+            || after.commentCount == before.get('commentCount', 0) - 1));
     }
 
-    function validUnreadKeys(data) {
-      return !data.keys().hasAny(['unreadCounts'])
-        || (data.unreadCounts is map
-          && data.unreadCounts.keys().hasOnly(data.members));
+    function validChannelPostUpdate(channelId, postId) {
+      let changed = fieldsChanged();
+      return changed.hasAny(['pollVotes'])
+        ? changed.hasOnly(['pollVotes']) && validPollVoteChange()
+        : (changed.hasOnly(['reactions']) && request.resource.data.reactions is map)
+          || (changed.hasAny(['views', 'commentCount']) && validChannelCounters(channelId, postId));
     }
 
-    function validNewGroup() {
-      return request.resource.data.keys().hasOnly([
-          'name', 'avatarUrl', 'ownerId', 'ownerName', 'admins', 'members',
-          'memberCount', 'createdAt', 'unreadCounts'
-        ])
-        && request.resource.data.keys().hasAll([
-          'name', 'ownerId', 'ownerName', 'admins', 'members', 'memberCount',
-          'createdAt', 'unreadCounts'
-        ])
-        && request.resource.data.name is string
-        && request.resource.data.ownerName is string
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.admins == [request.auth.uid]
-        && request.resource.data.members.hasAny([request.auth.uid])
-        && request.resource.data.memberCount == request.resource.data.members.size()
-        && request.resource.data.createdAt == request.time
-        && validUnreadKeys(request.resource.data)
-        && (!request.resource.data.keys().hasAny(['avatarUrl'])
-          || request.resource.data.avatarUrl == null
-          || request.resource.data.avatarUrl is string);
+    function validComment(data) {
+      return data.keys().hasOnly(['authorId', 'text', 'imageUrl', 'createdAt', 'replyTo', 'reactions'])
+        && data.authorId == request.auth.uid
+        && data.text is string
+        && data.createdAt == request.time
+        && (data.get('imageUrl', null) == null || data.imageUrl is string)
+        && data.reactions is map && data.reactions.size() == 0;
     }
 
-    function immutableGroupFields() {
-      return request.resource.data.ownerId == resource.data.ownerId
-        && request.resource.data.createdAt == resource.data.createdAt;
+    function validCallCreation(callId) {
+      let data = request.resource.data;
+      let participants = get(chatPath(data.chatId)).data.participantIds;
+      return data.id == callId
+        && data.calleeId is string
+        && data.roomName is string
+        && data.createdAt == request.time && data.updatedAt == request.time
+        && participants.size() == 2
+        && participants.hasAll([data.callerId, data.calleeId]);
     }
 
-    function validMemberState() {
-      return request.resource.data.members.hasAny([resource.data.ownerId])
-        && request.resource.data.memberCount == request.resource.data.members.size()
-        && request.resource.data.members.hasAll(request.resource.data.admins);
-    }
-
-    function onlyOwnUnreadChanged() {
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['unreadCounts'])
-        && request.resource.data.keys().hasAny(['unreadCounts'])
-        && validUnreadKeys(request.resource.data)
+    function validCallTransition() {
+      let previous = resource.data.status;
+      let next = request.resource.data.status;
+      return request.resource.data.updatedAt == request.time
         && (
-          (!resource.data.keys().hasAny(['unreadCounts'])
-            && request.resource.data.unreadCounts.keys()
-              .hasOnly([request.auth.uid]))
-          || (resource.data.keys().hasAny(['unreadCounts'])
-            && request.resource.data.unreadCounts.diff(resource.data.unreadCounts)
-              .affectedKeys().hasOnly([request.auth.uid]))
+          (previous == 'ringing'
+            && request.auth.uid == resource.data.calleeId
+            && next in ['accepted', 'declined'])
+          || (previous in ['ringing', 'accepted', 'ended'] && next == 'ended')
         );
     }
 
-    function validLastMessage() {
-      return request.resource.data.lastMessage is map
-        && request.resource.data.lastMessage.keys().hasOnly([
-          'messageId', 'text', 'imageUrl', 'voiceUrl', 'type', 'senderId',
-          'senderName', 'createdAt'
+    function validChatMessage(data) {
+  return data.keys().hasOnly([
+      'senderId',
+      'text',
+      'imageUrl',
+      'imageWidth',
+      'imageHeight',
+      'voiceUrl',
+      'duration',
+      'waveform',
+      'createdAt',
+      'replyTo',
+      'readBy',
+      'reactions',
+      'edited',
+      'deleted',
+      'forwardedFrom',
+      'type',
+      'callType',
+      'callStatus'
+    ])
+    && data.keys().hasAll(['senderId', 'text', 'createdAt'])
+    && data.senderId == request.auth.uid
+    && data.text is string
+    && (
+      data.get('imageUrl', null) == null
+      || data.get('imageUrl', null) is string
+    )
+    && (
+      data.get('imageWidth', null) == null
+      || data.get('imageWidth', null) is number
+    )
+    && (
+      data.get('imageHeight', null) == null
+      || data.get('imageHeight', null) is number
+    )
+    && validVoice(data)
+    && validForwardedFrom(data)
+    && (
+      !data.keys().hasAny(['type', 'callType', 'callStatus'])
+      || validCallLog(data)
+    );
+}
+
+    function validGroupMessage(data) {
+      return data.keys().hasOnly([
+          'senderId',
+          'senderName',
+          'senderAvatarUrl',
+          'text',
+          'imageUrl',
+          'imageWidth',
+          'imageHeight',
+          'voiceUrl',
+          'duration',
+          'waveform',
+          'createdAt',
+          'replyTo',
+          'readBy',
+          'reactions',
+          'reactionChange',
+          'lastReadBy',
+          'edited',
+          'deleted',
+          'forwardedFrom',
+          'mentionedMemberIds',
+          'type',
+          'poll',
+          'pollVotes'
         ])
-        && request.resource.data.lastMessage.keys().hasAll([
-          'messageId', 'text', 'type', 'senderId', 'senderName', 'createdAt'
+        && data.keys().hasAll([
+          'senderId',
+          'senderName',
+          'text',
+          'createdAt',
+          'readBy',
+          'reactions'
         ])
-        && request.resource.data.lastMessage.messageId is string
-        && request.resource.data.lastMessage.text is string
-        && request.resource.data.lastMessage.senderId == request.auth.uid
-        && request.resource.data.lastMessage.senderName is string
-        && request.resource.data.lastMessage.type in ['text', 'image', 'voice']
-        && request.resource.data.lastMessage.createdAt == request.time
-        && (request.resource.data.lastMessage.get('imageUrl', null) == null
-          || request.resource.data.lastMessage.get('imageUrl', null) is string)
-        && (request.resource.data.lastMessage.get('voiceUrl', null) == null
-          || request.resource.data.lastMessage.get('voiceUrl', null) is string);
-    }
-
-    function validMessageSummaryUpdate(groupId) {
-      let message = getAfter(messagePath(
-        groupId, request.resource.data.lastMessage.messageId
-      ));
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['lastMessage', 'unreadCounts'])
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['lastMessage'])
-        && request.resource.data.keys().hasAny(['unreadCounts'])
-        && validUnreadKeys(request.resource.data)
-        && validLastMessage()
-        && message.data.senderId == request.auth.uid
-        && message.data.senderName == request.resource.data.lastMessage.senderName
-        && message.data.text == request.resource.data.lastMessage.text
-        && message.data.createdAt == request.time
-        && message.data.get('imageUrl', null)
-          == request.resource.data.lastMessage.get('imageUrl', null)
-        && message.data.get('voiceUrl', null)
-          == request.resource.data.lastMessage.get('voiceUrl', null);
-    }
-
-    function validAdminSettingsUpdate(groupId) {
-      return isAdmin(groupId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'avatarUrl'])
-        && request.resource.data.name is string
-        && (!request.resource.data.keys().hasAny(['avatarUrl'])
-          || request.resource.data.avatarUrl == null
-          || request.resource.data.avatarUrl is string);
-    }
-
-    function validMemberPresentationUpdate() {
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['wallpaper', 'pinnedMessage'])
-        && (!request.resource.data.keys().hasAny(['wallpaper'])
-          || request.resource.data.wallpaper == null
-          || (request.resource.data.wallpaper is map
-            && request.resource.data.wallpaper.keys().hasOnly(['url', 'type'])
-            && request.resource.data.wallpaper.keys().hasAll(['url', 'type'])
-            && request.resource.data.wallpaper.url is string
-            && request.resource.data.wallpaper.type == 'image'))
-        && (!request.resource.data.keys().hasAny(['pinnedMessage'])
-          || request.resource.data.pinnedMessage == null
-          || (request.resource.data.pinnedMessage is map
-            && request.resource.data.pinnedMessage.keys().hasOnly(['id', 'text'])
-            && request.resource.data.pinnedMessage.keys().hasAll(['id', 'text'])
-            && request.resource.data.pinnedMessage.id is string
-            && request.resource.data.pinnedMessage.text is string));
-    }
-
-    function validAddMembers(groupId) {
-      return isAdmin(groupId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['members', 'memberCount'])
-        && validMemberState()
-        && request.resource.data.admins == resource.data.admins
-        && request.resource.data.members.hasAll(resource.data.members);
-    }
-
-    function validAdminUpdate(groupId) {
-      return isOwner(groupId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['admins'])
-        && validMemberState();
-    }
-
-    function validMemberRemoval(groupId) {
-      let change = request.resource.data.memberChange;
-      let memberId = change.memberId;
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['members', 'admins', 'memberCount', 'unreadCounts', 'memberChange'])
-        && change is map
-        && change.keys().hasOnly(['memberId', 'action'])
-        && change.keys().hasAll(['memberId', 'action'])
-        && memberId is string
-        && change.action == 'remove'
-        && memberId != resource.data.ownerId
-        && resource.data.members.hasAny([memberId])
-        && request.resource.data.members
-          == resource.data.members.removeAll([memberId])
-        && request.resource.data.admins
-          == resource.data.admins.removeAll([memberId])
-        && request.resource.data.memberCount == request.resource.data.members.size()
-        && (memberId == request.auth.uid || isOwner(groupId)
-          || (isAdmin(groupId) && !resource.data.admins.hasAny([memberId])))
+        && data.senderId == request.auth.uid
+        && data.senderName is string
+        && data.text is string
+        && data.readBy is list
+        && data.reactions is map
         && (
-          (!resource.data.keys().hasAny(['unreadCounts'])
-            && !request.resource.data.keys().hasAny(['unreadCounts']))
-          || (resource.data.keys().hasAny(['unreadCounts'])
-            && request.resource.data.keys().hasAny(['unreadCounts'])
-            && request.resource.data.unreadCounts.diff(resource.data.unreadCounts)
-              .affectedKeys().hasOnly([memberId])
-            && validUnreadKeys(request.resource.data))
+          data.get('imageUrl', null) == null
+          || data.get('imageUrl', null) is string
+        )
+        && (
+          data.get('imageWidth', null) == null
+          || data.get('imageWidth', null) is number
+        )
+        && (
+          data.get('imageHeight', null) == null
+          || data.get('imageHeight', null) is number
+        )
+        && validVoice(data)
+        && validForwardedFrom(data)
+        && (
+          !data.keys().hasAny(['type', 'poll', 'pollVotes'])
+          || validPoll(data)
         );
     }
 
-    function validDeletionMarker(groupId) {
-      return isOwner(groupId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['deleting'])
-        && request.resource.data.deleting is bool;
-    }
-
-    function validForwardedFrom() {
-      return !('forwardedFrom' in request.resource.data)
-        || (request.resource.data.forwardedFrom is map
-          && request.resource.data.forwardedFrom.keys().hasOnly([
-            'sourceType', 'sourceName', 'chatId', 'channelId', 'groupId',
-            'messageId', 'postId', 'senderId', 'senderName'
-          ])
-          && request.resource.data.forwardedFrom.keys().hasAll([
-            'sourceType', 'senderId'
-          ])
-          && request.resource.data.forwardedFrom.sourceType
-            in ['chat', 'channel', 'group']
-          && request.resource.data.forwardedFrom.senderId is string
-          && (request.resource.data.forwardedFrom.get('sourceName', null) == null
-            || request.resource.data.forwardedFrom.get('sourceName', null) is string)
-          && (request.resource.data.forwardedFrom.get('senderName', null) == null
-            || request.resource.data.forwardedFrom.get('senderName', null) is string)
-          && (request.resource.data.forwardedFrom.get('chatId', null) == null
-            || request.resource.data.forwardedFrom.get('chatId', null) is string)
-          && (request.resource.data.forwardedFrom.get('channelId', null) == null
-            || request.resource.data.forwardedFrom.get('channelId', null) is string)
-          && (request.resource.data.forwardedFrom.get('groupId', null) == null
-            || request.resource.data.forwardedFrom.get('groupId', null) is string)
-          && (request.resource.data.forwardedFrom.get('messageId', null) == null
-            || request.resource.data.forwardedFrom.get('messageId', null) is string)
-          && (request.resource.data.forwardedFrom.get('postId', null) == null
-            || request.resource.data.forwardedFrom.get('postId', null) is string));
-    }
-
-    function validNewMessage(groupId, messageId) {
-      let afterGroup = getAfter(groupPath(groupId));
-      return request.resource.data.keys().hasOnly([
-          'text', 'imageUrl', 'voiceUrl', 'duration', 'waveform', 'senderId',
-          'senderName', 'senderAvatarUrl', 'replyTo', 'createdAt', 'readBy',
-          'reactions', 'forwardedFrom'
+    function validChannelPost(data) {
+      return data.keys().hasOnly([
+          'authorId',
+          'text',
+          'imageUrl',
+          'voiceUrl',
+          'duration',
+          'waveform',
+          'createdAt',
+          'reactions',
+          'commentCount',
+          'views',
+          'forwardedFrom',
+          'type',
+          'poll',
+          'pollVotes'
         ])
-        && request.resource.data.keys().hasAll([
-          'text', 'senderId', 'senderName', 'createdAt', 'readBy', 'reactions'
+        && data.keys().hasAll([
+          'authorId',
+          'text',
+          'createdAt',
+          'reactions',
+          'commentCount',
+          'views'
         ])
-        && request.resource.data.text is string
-        && request.resource.data.senderId == request.auth.uid
-        && request.resource.data.senderName is string
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.readBy is list
-        && request.resource.data.readBy.hasOnly([request.auth.uid])
-        && request.resource.data.reactions is map
-        && validForwardedFrom()
-        && afterGroup.data.lastMessage.messageId == messageId
-        && afterGroup.data.lastMessage.senderId == request.auth.uid
-        && afterGroup.data.lastMessage.senderName == request.resource.data.senderName
-        && afterGroup.data.lastMessage.text == request.resource.data.text
-        && afterGroup.data.lastMessage.createdAt == request.time
-        && afterGroup.data.lastMessage.get('imageUrl', null)
-          == request.resource.data.get('imageUrl', null)
-        && afterGroup.data.lastMessage.get('voiceUrl', null)
-          == request.resource.data.get('voiceUrl', null);
-    }
-
-    function validReadReceipt() {
-      let before = resource.data.readBy;
-      let after = request.resource.data.readBy;
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['readBy', 'lastReadBy'])
-        && request.resource.data.lastReadBy == request.auth.uid
-        && after.hasAll(before)
-        && after.hasOnly(before.concat([request.auth.uid]))
-        && (before.hasAny([request.auth.uid])
-          ? after.size() == before.size()
-          : after.size() == before.size() + 1);
-    }
-
-    function validReactionChange() {
-      let change = request.resource.data.reactionChange;
-      let token = change.token;
-      let before = resource.data.reactions.get(token, []);
-      let after = request.resource.data.reactions.get(token, []);
-      return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['reactions', 'reactionChange'])
-        && request.resource.data.reactionChange is map
-        && change.keys().hasOnly(['token', 'uid', 'added'])
-        && change.keys().hasAll(['token', 'uid', 'added'])
-        && token is string
-        && change.uid == request.auth.uid
-        && change.added is bool
-        && request.resource.data.reactions.diff(resource.data.reactions)
-          .affectedKeys().hasOnly([token])
-        && request.resource.data.reactions.diff(resource.data.reactions)
-          .affectedKeys().hasAny([token])
+        && data.authorId == request.auth.uid
+        && data.text is string
+        && data.reactions is map
+        && data.commentCount is number
+        && data.views is number
         && (
-          (change.added == true
-            && !before.hasAny([request.auth.uid])
-            && after.hasAll(before)
-            && after.hasOnly(before.concat([request.auth.uid]))
-            && after.size() == before.size() + 1)
-          || (change.added == false
-            && before.hasAny([request.auth.uid])
-            && before.hasAll(after)
-            && before.hasOnly(after.concat([request.auth.uid]))
-            && before.size() == after.size() + 1)
+          data.get('imageUrl', null) == null
+          || data.get('imageUrl', null) is string
+        )
+        && validVoice(data)
+        && validForwardedFrom(data)
+        && (
+          !data.keys().hasAny(['type', 'poll', 'pollVotes'])
+          || validPoll(data)
         );
     }
 
-    function validMessageUpdate(groupId) {
-      return isActiveGroup(groupId)
+    function validOwnChannelState() {
+      return fieldsChanged().hasOnly(['unreadCounts', 'deleted'])
+        && ownMapEntryChanged('unreadCounts')
+        && ownMapEntryChanged('deleted')
+        && (!fieldsChanged().hasAny(['unreadCounts'])
+          || request.resource.data.get('unreadCounts', {}).get(request.auth.uid, -1) == 0);
+    }
+
+    function validOwnSubscriptionCount(channelId) {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['subscriberCount'])
         && (
-          (request.auth.uid == resource.data.senderId
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['text', 'edited'])
-            && request.resource.data.text is string
-            && request.resource.data.edited == true)
-          || (request.auth.uid == resource.data.senderId
-            && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['deleted', 'text', 'imageUrl', 'voiceUrl'])
-            && request.resource.data.get('voiceUrl', null) == null
-            && request.resource.data.deleted == true
-            && request.resource.data.text == '')
-          || validReadReceipt()
-          || validReactionChange()
+          (
+            !exists(
+              /databases/$(database)/documents/channels/$(channelId)/subscribers/$(request.auth.uid)
+            )
+            && existsAfter(
+              /databases/$(database)/documents/channels/$(channelId)/subscribers/$(request.auth.uid)
+            )
+            && request.resource.data.subscriberCount
+              == resource.data.subscriberCount + 1
+          )
+          || (
+            exists(
+              /databases/$(database)/documents/channels/$(channelId)/subscribers/$(request.auth.uid)
+            )
+            && !existsAfter(
+              /databases/$(database)/documents/channels/$(channelId)/subscribers/$(request.auth.uid)
+            )
+            && request.resource.data.subscriberCount
+              == resource.data.subscriberCount - 1
+          )
         );
+    }
+
+    match /users/{userId} {
+      // Public profile links currently read these documents directly.
+      allow read: if true;
+
+      allow create, update, delete: if signedIn() && request.auth.uid == userId;
+
+      match /drafts/{chatId} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
+    }
+
+    match /chats/{chatId} {
+      allow get, list: if signedIn()
+        && request.auth.uid in resource.data.participantIds;
+
+      allow create: if signedIn()
+        && request.resource.data.id == chatId
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() in [1, 2]
+        && request.resource.data.participantIds.size() == request.resource.data.participantIds.toSet().size()
+        && request.auth.uid in request.resource.data.participantIds;
+
+      allow update: if isChatParticipant(chatId) && validChatUpdate(chatId);
+
+      match /messages/{messageId} {
+        allow get, list: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId)
+          && validChatMessage(request.resource.data);
+
+        allow update: if isChatParticipant(chatId) && validMessageUpdate(false);
+      }
+    }
+
+    match /channels/{channelId} {
+      allow get, list: if true;
+
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.ownerId;
+
+      allow update: if signedIn()
+        && (isChannelOwner(channelId)
+          || validOwnChannelState()
+          || validOwnSubscriptionCount(channelId))
+        && request.resource.data.ownerId == resource.data.ownerId;
+
+      allow delete: if isChannelOwner(channelId);
+
+      match /subscribers/{uid} {
+        allow get, list: if signedIn();
+
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && exists(channelPath(channelId));
+
+        allow delete: if signedIn()
+          && (
+            request.auth.uid == uid
+            || isChannelOwner(channelId)
+          );
+
+        allow update: if false;
+      }
+
+      match /posts/{postId} {
+        allow get, list: if true;
+
+        allow create: if isChannelOwner(channelId)
+          && validChannelPost(request.resource.data);
+
+        allow update: if isChannelOwner(channelId)
+          || (signedIn() && validChannelPostUpdate(channelId, postId));
+
+        allow delete: if isChannelOwner(channelId)
+          || (
+            signedIn()
+            && request.auth.uid == resource.data.authorId
+          );
+
+        match /comments/{commentId} {
+          allow get, list: if true;
+
+          allow create: if signedIn()
+            && isChannelSubscriber(channelId, request.auth.uid)
+            && exists(/databases/$(database)/documents/channels/$(channelId)/posts/$(postId))
+            && validComment(request.resource.data);
+
+          allow update: if signedIn()
+            && fieldsChanged().hasOnly(['reactions'])
+            && request.resource.data.reactions is map;
+
+          allow delete: if signedIn()
+            && (
+              request.auth.uid == resource.data.authorId
+              || isChannelOwner(channelId)
+            );
+        }
+
+        match /viewers/{uid} {
+          allow get: if signedIn()
+            && (request.auth.uid == uid || isChannelOwner(channelId));
+          allow list: if isChannelOwner(channelId);
+
+          allow create: if signedIn()
+            && request.auth.uid == uid
+            && request.resource.data.uid == uid
+            && exists(/databases/$(database)/documents/channels/$(channelId)/posts/$(postId));
+
+          allow delete: if isChannelOwner(channelId);
+        }
+      }
     }
 
     match /groups/{groupId} {
-      allow create: if signedIn() && validNewGroup();
-      allow get, list: if isMember(groupId);
-      allow update: if isMember(groupId) && immutableGroupFields()
-        && (onlyOwnUnreadChanged() || validMessageSummaryUpdate(groupId)
-          || validAdminSettingsUpdate(groupId) || validMemberPresentationUpdate()
-          || validAddMembers(groupId) || validAdminUpdate(groupId)
-          || validMemberRemoval(groupId) || validDeletionMarker(groupId));
-      allow delete: if isOwner(groupId) && resource.data.deleting == true;
+      allow get, list: if signedIn()
+        && request.auth.uid in resource.data.members;
+
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.ownerId
+        && request.resource.data.admins == [request.auth.uid]
+        && request.resource.data.get('deleting', false) == false
+        && request.resource.data.get('unreadCounts', {}) == {}
+        && request.resource.data.get('unreadMentionCounts', {}) == {}
+        && validGroupMemberState();
+
+      allow update: if signedIn() && request.auth.uid in resource.data.members
+        && validGroupUpdate(groupId);
+
+      allow delete: if isGroupOwner(groupId) && resource.data.deleting == true;
 
       match /messages/{messageId} {
-        allow get, list: if isMember(groupId);
-        allow create: if isMember(groupId) && isActiveGroup(groupId)
-          && validNewMessage(groupId, messageId);
-        allow update: if isMember(groupId) && validMessageUpdate(groupId);
-        allow delete: if isOwner(groupId) && groupData(groupId).deleting == true;
+        allow get, list: if isGroupMember(groupId);
+
+        allow create: if isGroupMember(groupId)
+          && validGroupMessage(request.resource.data)
+          && validGroupMessageCreation(groupId, messageId, request.resource.data);
+
+        allow update: if isGroupMember(groupId)
+          && validMessageUpdate(true);
+
+        allow delete: if isGroupOwner(groupId)
+          && get(groupPath(groupId)).data.deleting == true;
       }
+    }
+
+    match /calls/{callId} {
+      allow get: if signedIn()
+        && (
+          request.auth.uid == resource.data.callerId
+          || request.auth.uid == resource.data.calleeId
+        );
+
+      allow list: if signedIn()
+        && request.auth.uid == resource.data.calleeId;
+
+      allow create: if signedIn()
+        && request.auth.uid == request.resource.data.callerId
+        && request.resource.data.callerId != request.resource.data.calleeId
+        && request.resource.data.status == 'ringing'
+        && request.resource.data.keys().hasOnly([
+          'id',
+          'callerId',
+          'callerName',
+          'callerAvatar',
+          'calleeId',
+          'calleeName',
+          'calleeAvatar',
+          'chatId',
+          'roomName',
+          'type',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.type in ['audio', 'video']
+        && validCallCreation(callId);
+
+      allow update: if signedIn()
+        && (
+          request.auth.uid == resource.data.callerId
+          || request.auth.uid == resource.data.calleeId
+        )
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'updatedAt'])
+        && validCallTransition();
+
+      allow delete: if signedIn()
+        && (
+          request.auth.uid == resource.data.callerId
+          || request.auth.uid == resource.data.calleeId
+        );
+    }
+
+    match /{path=**}/subscribers/{uid} {
+      allow get, list: if signedIn()
+        && resource.data.uid == request.auth.uid;
     }
   }
 }

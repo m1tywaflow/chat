@@ -27,6 +27,7 @@ export interface Group {
   };
   order?: Record<string, number>;
   unreadCounts?: Record<string, number>;
+  unreadMentionCounts?: Record<string, number>;
 }
 
 export interface GroupMessage {

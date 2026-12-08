@@ -546,6 +546,7 @@ import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "./EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "./reply-preview";
+import { MentionPicker, useMentionPicker, type MentionCandidate } from "./MentionPicker";
 
 export interface ComposerHandle {
     attachFile: (file: File) => void;
@@ -563,6 +564,7 @@ export interface SendPayload {
 interface Props {
     chatId: string;
     myUid: string | null;
+    mentionCandidates: MentionCandidate[];
     replyMessage: any | null;
     onCancelReply: () => void;
     onSend: (payload: SendPayload) => void;
@@ -662,7 +664,7 @@ const ReplyBar = memo(function ReplyBar({
 });
 
 const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
-    { chatId, myUid, replyMessage, onCancelReply, onSend, onSendVoice },
+    { chatId, myUid, mentionCandidates, replyMessage, onCancelReply, onSend, onSendVoice },
     ref
 ) {
     const [text, setText] = useState(
@@ -825,21 +827,30 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
 
     const closeEmojiPanel = useCallback(() => setEmojiOpen(false), []);
 
-    const handleChange = useCallback(
-        (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            const v = e.target.value;
-            updateText(v);
-            caretRef.current = e.target.selectionStart ?? v.length;
-            if (v.trim()) notifyTyping();
-            else stopTyping();
+    const mentions = useMentionPicker({
+        inputRef,
+        text,
+        enabled: focused && !emojiOpen,
+        candidates: mentionCandidates,
+        onInsert: (value, caret) => {
+            updateText(value);
+            caretRef.current = caret;
+            notifyTyping();
         },
-        [updateText, notifyTyping, stopTyping]
-    );
+    });
 
-    const trackCaret = useCallback((e: React.SyntheticEvent<HTMLTextAreaElement>) => {
-        caretRef.current =
-            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-    }, []);
+    function trackCaret(e: React.SyntheticEvent<HTMLTextAreaElement>) {
+        caretRef.current = e.currentTarget.selectionStart;
+        mentions.trackSelection(e.currentTarget);
+    }
+
+    function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+        const value = e.currentTarget.value;
+        updateText(value);
+        trackCaret(e);
+        if (value.trim()) notifyTyping();
+        else stopTyping();
+    }
 
     const insertEmoji = useCallback(
         (token: string) => {
@@ -909,6 +920,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
     }
 
     function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+        if (mentions.handleKeyDown(e)) return;
         if (e.key === "Escape") {
             if (emojiOpen) {
                 setEmojiOpen(false);
@@ -972,6 +984,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                 />
 
                 <div className="flex-1 relative isolate rounded-[27px]">
+                    {mentions.menuProps && <MentionPicker {...mentions.menuProps} />}
                     <div
                         className="composer-tint absolute inset-0 z-0 rounded-[27px] pointer-events-none"
                         style={focused ? TINT_FOCUSED_STYLE : TINT_IDLE_STYLE}
@@ -995,10 +1008,14 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                             onKeyDown={handleKeyDown}
                             onSelect={trackCaret}
                             onPaste={handlePaste}
-                            onFocus={() => setFocused(true)}
+                            onFocus={(event) => {
+                                setFocused(true);
+                                trackCaret(event);
+                            }}
                             onBlur={() => setFocused(false)}
                             placeholder="Message…"
                             aria-label="Message"
+                            {...mentions.inputProps}
                             className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
                             style={TEXTAREA_STYLE}
                         />

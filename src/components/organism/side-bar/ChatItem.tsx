@@ -19,6 +19,7 @@ import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
 import { auth } from "@/lib/firebase";
 import TypingLabel from "@/components/atoms/TypingLabel";
+import UnreadMentionBadge from "@/components/atoms/UnreadMentionBadge";
 import { getCallTitle, parseCallPreview } from "@/lib/firestore/callLog";
 import { ensureSavedChat } from "@/lib/savedChat";
 
@@ -324,6 +325,7 @@ function ChatItem({ chat, pinned }: Props) {
               <LastMessagePreview text={chat.lastMessage} myUid={myUid} />
             )}
           </p>
+          {!isSaved && <UnreadMentionBadge count={chat.unreadMentionCount} />}
           {!isSaved && !!chat.unreadCount && (
             <span
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"

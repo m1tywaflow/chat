@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
-import { signOut } from "firebase/auth";
+import { logoutUser } from "@/lib/auth";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import { auth, db } from "@/lib/firebase";
@@ -826,8 +826,12 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
   }
 
   async function logout() {
-    await signOut(auth);
-    router.push("/login");
+    try {
+      await logoutUser();
+      router.replace("/login");
+    } catch (error) {
+      console.error("Sign out failed:", error);
+    }
   }
 
   function openOwnedChannel() {

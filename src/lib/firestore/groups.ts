@@ -20,11 +20,13 @@ import {
   runTransaction,
   writeBatch,
   deleteField,
+  type DocumentData,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import type { Group, GroupMessage } from "@/types/group";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
+import { extractMentionUsernames } from "@/lib/mentions";
 
 const groupsCol = collection(db, "groups");
 
@@ -206,6 +208,29 @@ function buildUnreadIncrement(
   return update;
 }
 
+async function findMentionedUserIds(text: string, senderId: string): Promise<Set<string>> {
+  const usernames = extractMentionUsernames(text);
+  const queries = [];
+  for (let i = 0; i < usernames.length; i += 30) {
+    const names = usernames.slice(i, i + 30);
+    for (const field of ["usernameLower", "username"]) {
+      queries.push(getDocs(query(collection(db, "users"), where(field, "in", names))));
+    }
+  }
+
+  const matches = new Set<string>();
+  const wanted = new Set(usernames);
+  for (const snap of await Promise.all(queries)) {
+    for (const user of snap.docs) {
+      const username = user.data().username;
+      if (user.id !== senderId && typeof username === "string" && wanted.has(username.toLowerCase())) {
+        matches.add(user.id);
+      }
+    }
+  }
+  return matches;
+}
+
 function buildStaleUnreadCleanup(
   unreadCounts: Record<string, number> | undefined,
   members: string[]
@@ -250,35 +275,62 @@ export async function sendGroupMessage(
 
   const groupRef = doc(db, "groups", groupId);
   const msgRef = doc(collection(db, "groups", groupId, "messages"));
-  const batch = writeBatch(db);
+  const mentionedIds = await findMentionedUserIds(text, senderId);
 
-  batch.set(msgRef, {
-    text,
-    imageUrl: imageUrl ?? null,
-    ...imageSizeFields(imageUrl, imageWidth, imageHeight),
-    senderId,
-    senderName,
-    senderAvatarUrl: senderAvatarUrl ?? null,
-    replyTo: normalizeReply(replyTo),
-    createdAt: serverTimestamp(),
-    readBy: [senderId],
-    reactions: {},
-  });
+  function writeMessage(
+    writer: {
+      set(ref: typeof msgRef, data: DocumentData): void;
+      update(ref: typeof groupRef, data: DocumentData): void;
+    },
+    activeMembers: string[]
+  ) {
+    const mentionedMemberIds = activeMembers.filter((uid) => mentionedIds.has(uid));
+    const mentionIncrements = Object.fromEntries(
+      mentionedMemberIds.map((uid) => [`unreadMentionCounts.${uid}`, increment(1)])
+    );
 
-  batch.update(groupRef, {
-    lastMessage: {
-      messageId: msgRef.id,
+    writer.set(msgRef, {
       text,
       imageUrl: imageUrl ?? null,
-      type: imageUrl ? "image" : "text",
+      ...imageSizeFields(imageUrl, imageWidth, imageHeight),
       senderId,
       senderName,
+      senderAvatarUrl: senderAvatarUrl ?? null,
+      replyTo: normalizeReply(replyTo),
       createdAt: serverTimestamp(),
-    },
-    ...buildUnreadIncrement(members, senderId),
-  });
+      readBy: [senderId],
+      reactions: {},
+      ...(mentionedMemberIds.length ? { mentionedMemberIds } : {}),
+    });
 
-  await batch.commit();
+    writer.update(groupRef, {
+      lastMessage: {
+        messageId: msgRef.id,
+        text,
+        imageUrl: imageUrl ?? null,
+        type: imageUrl ? "image" : "text",
+        senderId,
+        senderName,
+        createdAt: serverTimestamp(),
+      },
+      ...buildUnreadIncrement(activeMembers, senderId),
+      ...mentionIncrements,
+    });
+  }
+
+  if (mentionedIds.size) {
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(groupRef);
+      const group = snap.data() as (Group & { deleting?: boolean }) | undefined;
+      if (!group || group.deleting) throw new Error("Group is no longer active");
+      assertActiveMember(group.members, senderId);
+      writeMessage(transaction, group.members);
+    });
+  } else {
+    const batch = writeBatch(db);
+    writeMessage(batch, members);
+    await batch.commit();
+  }
 
   return msgRef.id;
 }
@@ -385,10 +437,12 @@ export async function forwardMessageToGroup(
 
 export async function markGroupAsRead(
   groupId: string,
-  uid: string
+  uid: string,
+  hasUnreadMentions = false
 ): Promise<void> {
   await updateDoc(doc(db, "groups", groupId), {
     [`unreadCounts.${uid}`]: 0,
+    ...(hasUnreadMentions ? { [`unreadMentionCounts.${uid}`]: 0 } : {}),
   });
 }
 
@@ -709,6 +763,9 @@ export async function leaveGroup(
       admins,
       memberCount: members.length,
       [`unreadCounts.${uid}`]: deleteField(),
+      ...(data.unreadMentionCounts?.[uid] !== undefined
+        ? { [`unreadMentionCounts.${uid}`]: deleteField() }
+        : {}),
       memberChange: { memberId: uid, action: "remove" },
       ...ownerUpdate,
     });

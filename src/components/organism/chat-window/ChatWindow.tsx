@@ -1860,6 +1860,7 @@ import {
   createOrGetChat,
   sendVoiceMessage,
   markMessageRead,
+  markChatAsRead,
   toggleReaction,
   editMessage,
   deleteMessage,
@@ -2634,6 +2635,13 @@ export default function ChatWindow() {
   }, [chatId, myUid]);
 
   const otherUser = useUser(otherUid);
+  const mentionUsername = otherUser?.username;
+  const mentionAvatar = otherUser?.avatar;
+  const mentionCandidates = useMemo(() => (
+    otherUid && typeof mentionUsername === "string"
+      ? [{ id: otherUid, username: mentionUsername, avatar: mentionAvatar }]
+      : []
+  ), [otherUid, mentionUsername, mentionAvatar]);
   const myProfile = useUser(myUid);
 
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -2654,6 +2662,7 @@ export default function ChatWindow() {
   const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
   const visibleRef = useRef(isWindowVisible);
   const unreadRef = useRef(0);
+  const hasUnreadMentionsRef = useRef(false);
   const callBusyRef = useRef(false);
   const scrollLockedRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
@@ -2692,10 +2701,10 @@ export default function ChatWindow() {
 
   const clearUnread = useCallback(() => {
     if (!chatId || !myUid) return;
+    const hasUnreadMentions = hasUnreadMentionsRef.current;
     unreadRef.current = 0;
-    updateDoc(doc(db, "chats", chatId), { [`unreadCount.${myUid}`]: 0 }).catch(
-      () => { }
-    );
+    hasUnreadMentionsRef.current = false;
+    markChatAsRead(chatId, myUid, hasUnreadMentions).catch(() => { });
   }, [chatId, myUid]);
 
   useEffect(() => {
@@ -2741,6 +2750,7 @@ export default function ChatWindow() {
     readReceiptIdsRef.current = new Set();
     preserveScrollRef.current = null;
     unreadRef.current = 0;
+    hasUnreadMentionsRef.current = false;
   }, [chatId, store, commitPending]);
 
   useEffect(() => {
@@ -2858,13 +2868,14 @@ export default function ChatWindow() {
 
       const unread = data?.unreadCount?.[myUid] || 0;
       unreadRef.current = unread;
-      if (unread > 0 && visibleRef.current) clearUnread();
+      hasUnreadMentionsRef.current = (data?.unreadMentionCounts?.[myUid] ?? 0) > 0;
+      if (visibleRef.current && (unread > 0 || hasUnreadMentionsRef.current)) clearUnread();
     });
     return () => unsub();
   }, [chatId, myUid, clearUnread]);
 
   useEffect(() => {
-    if (isWindowVisible && unreadRef.current > 0) clearUnread();
+    if (isWindowVisible && (unreadRef.current > 0 || hasUnreadMentionsRef.current)) clearUnread();
   }, [isWindowVisible, clearUnread]);
 
   useEffect(() => {
@@ -3914,6 +3925,7 @@ export default function ChatWindow() {
           ref={composerRef}
           chatId={chatId}
           myUid={myUid}
+          mentionCandidates={mentionCandidates}
           replyMessage={replyMessage}
           onCancelReply={cancelReply}
           onSend={handleSend}

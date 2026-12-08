@@ -6,6 +6,7 @@ export interface Chat {
   lastMessage: string;
   lastMessageTime: string;
   unreadCount: number;
+  unreadMentionCount?: number;
   isSaved?: boolean;
   deleted?: {
     [uid: string]: boolean;

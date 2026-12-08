@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { auth, db } from "@/lib/firebase";
-import { onAuthStateChanged, signOut } from "firebase/auth";
+import { onAuthStateChanged } from "firebase/auth";
+import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       if (!u) {
-        router.push("/login");
+        router.replace("/login");
         return;
       }
 
@@ -94,8 +95,12 @@ export default function SettingsPage() {
   }
 
   async function logout() {
-    await signOut(auth);
-    router.push("/login");
+    try {
+      await logoutUser();
+      router.replace("/login");
+    } catch {
+      setError("Couldn't sign out. Try again.");
+    }
   }
 
   const initial = cleanUsername ? cleanUsername[0].toUpperCase() : "?";

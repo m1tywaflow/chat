@@ -19,13 +19,41 @@ import {
     setGroupTyping,
 } from "@/lib/firestore/groups";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
+import { getUserById } from "@/lib/firestore/users";
 import { useChatStore } from "@/store/chat-store";
 import { readImageSize } from "@/lib/imageUpload";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "../chat-window/reply-preview";
+import { MentionPicker, useMentionPicker, type MentionCandidate } from "../chat-window/MentionPicker";
 
 const MAX_HEIGHT = 140;
 const LOCAL_DEBOUNCE_MS = 250;
 const REMOTE_DEBOUNCE_MS = 1200;
+const NO_MENTION_CANDIDATES: MentionCandidate[] = [];
+
+function useGroupMentionCandidates(members: string[], myUid: string | null) {
+    const memberKey = JSON.stringify(members.filter((uid) => uid !== myUid).sort());
+    const [result, setResult] = useState<{ memberKey: string; candidates: MentionCandidate[] } | null>(null);
+
+    useEffect(() => {
+        const ids = JSON.parse(memberKey) as string[];
+        if (!ids.length) return;
+        let cancelled = false;
+        void Promise.allSettled(ids.map(getUserById)).then((profiles) => {
+            if (cancelled) return;
+            const candidates = profiles.flatMap((profile, index) => {
+                if (profile.status !== "fulfilled" || typeof profile.value?.username !== "string") return [];
+                return [{ id: ids[index], username: profile.value.username, avatar: profile.value.avatar }];
+            });
+            setResult({ memberKey, candidates });
+        });
+        return () => { cancelled = true; };
+    }, [memberKey]);
+
+    return {
+        candidates: result?.memberKey === memberKey ? result.candidates : NO_MENTION_CANDIDATES,
+        loading: memberKey !== "[]" && result?.memberKey !== memberKey,
+    };
+}
 
 type UploadResult = { url: string; width?: number; height?: number };
 
@@ -309,17 +337,30 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             };
         }, [stopTyping]);
 
+        const groupMentionCandidates = useGroupMentionCandidates(groupMembers, myUid);
+        const mentions = useMentionPicker({
+            inputRef,
+            text,
+            enabled: composerFocused && !emojiPanelOpen,
+            ...groupMentionCandidates,
+            onInsert: (value, caret) => {
+                updateText(value);
+                lastCaretPos.current = caret;
+                notifyTyping();
+            },
+        });
+
         function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
-            const v = e.target.value;
-            updateText(v);
-            lastCaretPos.current = e.target.selectionStart ?? v.length;
-            if (v.trim()) notifyTyping();
+            const value = e.currentTarget.value;
+            updateText(value);
+            trackCaret(e);
+            if (value.trim()) notifyTyping();
             else stopTyping();
         }
 
         function trackCaret(e: React.SyntheticEvent<HTMLTextAreaElement>) {
-            lastCaretPos.current =
-                e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+            lastCaretPos.current = e.currentTarget.selectionStart;
+            mentions.trackSelection(e.currentTarget);
         }
 
         function insertEmoji(token: string) {
@@ -367,6 +408,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
         }
 
         function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+            if (mentions.handleKeyDown(e)) return;
             if (e.key === "Escape" && emojiPanelOpen) {
                 closeEmojiPanel();
                 return;
@@ -550,6 +592,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                     />
 
                     <div className="flex-1 relative isolate rounded-[27px]">
+                        {mentions.menuProps && <MentionPicker {...mentions.menuProps} />}
                         <div
                             className="composer-tint absolute inset-0 z-0 rounded-[27px] pointer-events-none"
                             style={{
@@ -578,13 +621,16 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                                 value={text}
                                 onChange={handleChange}
                                 onKeyDown={handleKeyDown}
-                                onKeyUp={trackCaret}
-                                onClick={trackCaret}
+                                onSelect={trackCaret}
                                 onPaste={handlePaste}
-                                onFocus={() => setComposerFocused(true)}
+                                onFocus={(event) => {
+                                    setComposerFocused(true);
+                                    trackCaret(event);
+                                }}
                                 onBlur={() => setComposerFocused(false)}
                                 placeholder="Message…"
                                 aria-label="Message"
+                                {...mentions.inputProps}
                                 className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
                                 style={{ caretColor: "#7c5cff", maxHeight: MAX_HEIGHT }}
                             />
