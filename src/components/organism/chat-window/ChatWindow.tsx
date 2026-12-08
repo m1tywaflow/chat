@@ -1900,7 +1900,7 @@ import {
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
 import { useThemeStore } from "@/store/theme-store";
-import { createCall, fetchLiveKitToken } from "@/lib/calls";
+import { createCall, endCall, fetchLiveKitToken } from "@/lib/calls";
 import { useCallStore } from "@/store/call-store";
 import { disintegrate } from "@/lib/disintegrate";
 import { getSavedChatId, SAVED_CHAT_TITLE } from "@/lib/savedChat";
@@ -2598,9 +2598,6 @@ export default function ChatWindow() {
   const chatId = useChatStore((s) => s.activeChatId);
   const isLightTheme = useThemeStore((state) => state.mode === "light");
   const markOpened = useChatStore((s) => s.markOpened);
-  const setActiveCall = useCallStore((s) => s.setActiveCall);
-  const setLivekitToken = useCallStore((s) => s.setLivekitToken);
-  const setCallStoreMyUid = useCallStore((s) => s.setMyUid);
   const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible);
 
   const [messages, setMessages] = useState<any[]>([]);
@@ -3398,8 +3395,9 @@ export default function ChatWindow() {
     async (type: "audio" | "video") => {
       const { isSaved, myUid, chatId, otherUser, myProfile } = callCtxRef.current;
       if (isSaved) return;
-      if (!myUid || !chatId || !otherUser?.id || callBusyRef.current) return;
+      if (!myUid || !chatId || !otherUser?.id || callBusyRef.current || useCallStore.getState().activeCall) return;
       callBusyRef.current = true;
+      let pendingCallId: string | undefined;
       try {
         let myName = myProfile?.username || "User";
         let myAvatar: string | null = myProfile?.avatar ?? null;
@@ -3416,7 +3414,7 @@ export default function ChatWindow() {
           }
         }
 
-        const { callId, roomName } = await createCall({
+        const call = await createCall({
           callerId: myUid,
           callerName: myName,
           callerAvatar: myAvatar,
@@ -3427,30 +3425,19 @@ export default function ChatWindow() {
           type,
         });
 
-        const token = await fetchLiveKitToken(callId, roomName, myName);
-
-        setLivekitToken(token);
-        setCallStoreMyUid(myUid);
-        setActiveCall({
-          id: callId,
-          roomName,
-          type,
-          status: "ringing",
-          callerId: myUid,
-          callerName: myName,
-          callerAvatar: myAvatar,
-          calleeId: otherUser.id,
-          calleeName: otherUser.username ?? "User",
-          calleeAvatar: otherUser.avatar ?? null,
-          chatId,
-        } as any);
+        pendingCallId = call.id;
+        const token = await fetchLiveKitToken(call.id, call.roomName, myName);
+        if (useCallStore.getState().activeCall) return;
+        useCallStore.setState({ activeCall: call, livekitToken: token, myUid });
+        pendingCallId = undefined;
       } catch (err) {
         console.error("Start call failed:", err);
       } finally {
+        if (pendingCallId) void endCall(pendingCallId).catch((err) => console.error("End unstarted call failed:", err));
         callBusyRef.current = false;
       }
     },
-    [setActiveCall, setLivekitToken, setCallStoreMyUid]
+    []
   );
 
   const rows = useMemo<Row[]>(() => {

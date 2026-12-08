@@ -149,6 +149,15 @@ export async function searchChannels(term: string): Promise<Channel[]> {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Channel[];
 }
 
+export async function getPopularChannels(): Promise<Channel[]> {
+  const snap = await getDocs(query(
+    collection(db, "channels"),
+    orderBy("subscriberCount", "desc"),
+    limit(10)
+  ));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Channel[];
+}
+
 export async function checkIsSubscribed(channelId: string, uid: string) {
   const snap = await getDoc(doc(db, "channels", channelId, "subscribers", uid));
   return snap.exists();

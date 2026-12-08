@@ -65,6 +65,7 @@
 
 "use client";
 
+import dynamic from "next/dynamic";
 import Header from "../header/header";
 import SideBar from "../side-bar/SideBar";
 import ChatWindow from "../chat-window/ChatWindow";
@@ -79,7 +80,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCallListener } from "@/hooks/useCallListener";
 import { useResizableSidebar } from "@/hooks/useResizableSidebar";
 import IncomingCallModal from "../calls/IncomingCallModal";
-import CallWindow from "../calls/CallWindow";
+
+const CallWindow = dynamic(() => import("../calls/CallWindow"), { ssr: false });
 
 export default function MainSection() {
   const activeChannelId = useChannelStore((s) => s.activeChannelId);
@@ -140,7 +142,7 @@ export default function MainSection() {
       </div>
 
       <IncomingCallModal />
-      <CallWindow key={activeCallId} />
+      {activeCallId && <CallWindow />}
     </section>
   );
 }

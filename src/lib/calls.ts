@@ -5,6 +5,7 @@ import {
   updateDoc,
   onSnapshot,
   query,
+  runTransaction,
   where,
   serverTimestamp,
   Timestamp,
@@ -44,11 +45,11 @@ export async function createCall(params: {
   calleeAvatar?: string | null;
   chatId: string;
   type: CallType;
-}): Promise<{ callId: string; roomName: string }> {
+}): Promise<CallDoc> {
   const callId = doc(collection(db, "calls")).id;
   const roomName = `call_${params.chatId}_${Date.now()}`;
 
-  await setDoc(doc(db, "calls", callId), {
+  const call: CallDoc = {
     id: callId,
     callerId: params.callerId,
     callerName: params.callerName,
@@ -62,23 +63,28 @@ export async function createCall(params: {
     status: "ringing",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
 
-  return { callId, roomName };
+  await setDoc(doc(db, "calls", callId), call);
+  return call;
 }
 
-export async function acceptCall(callId: string) {
-  await updateDoc(doc(db, "calls", callId), {
-    status: "accepted",
-    updatedAt: serverTimestamp(),
+async function respondToCall(callId: string, status: "accepted" | "declined") {
+  const ref = doc(db, "calls", callId);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (snapshot.data()?.status !== "ringing") return false;
+    transaction.update(ref, { status, updatedAt: serverTimestamp() });
+    return true;
   });
 }
 
-export async function declineCall(callId: string) {
-  await updateDoc(doc(db, "calls", callId), {
-    status: "declined",
-    updatedAt: serverTimestamp(),
-  });
+export function acceptCall(callId: string) {
+  return respondToCall(callId, "accepted");
+}
+
+export function declineCall(callId: string) {
+  return respondToCall(callId, "declined");
 }
 
 export async function endCall(callId: string) {
