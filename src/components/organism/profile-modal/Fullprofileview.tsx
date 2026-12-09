@@ -14,6 +14,7 @@ import { X } from "lucide-react";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { decoSrc } from "@/lib/cdn";
 import { TiltCard, TiltLayer } from "@/components/atoms/TiltCard";
+import ProfileCardDecoration from "./ProfileCardDecoration";
 
 interface FullProfileViewProps {
   onClose: () => void;
@@ -24,6 +25,7 @@ interface FullProfileViewProps {
   bannerGradient: string;
   bannerIsImage: boolean;
   cardColor: string;
+  cardDecoration?: string | null;
   gifts: string[];
   bio?: string;
   actions?: ReactNode;
@@ -271,6 +273,7 @@ export default function FullProfileView({
   bannerGradient,
   bannerIsImage,
   cardColor,
+  cardDecoration,
   gifts,
   bio,
   actions,
@@ -379,6 +382,8 @@ export default function FullProfileView({
                   "0 30px 80px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18)",
               }}
             />
+
+            <ProfileCardDecoration value={cardDecoration} />
 
             <div
               className="relative flex flex-col items-center py-8"

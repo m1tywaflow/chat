@@ -14,6 +14,7 @@ interface SharedProfileUser {
     bannerGradient?: string | null;
     bannerIsImage?: boolean;
     cardColor?: string | null;
+    cardDecoration?: string | null;
     gifts?: string[];
     bio?: string | null;
 }
@@ -61,6 +62,7 @@ export default function UserProfileModal({
             bannerGradient={user.bannerGradient ?? "linear-gradient(135deg,#1a1333,#07060d)"}
             bannerIsImage={Boolean(user.bannerIsImage)}
             cardColor={user.cardColor ?? "#0a0913"}
+            cardDecoration={user.cardDecoration}
             gifts={user.gifts ?? []}
             bio={user.bio ?? undefined}
             actions={

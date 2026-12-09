@@ -5,4 +5,5 @@ export interface User {
   online: boolean;
   bio?: string;
   featuredGift?: string | null;
+  cardDecoration?: string | null;
 }

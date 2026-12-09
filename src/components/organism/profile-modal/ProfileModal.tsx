@@ -28,6 +28,9 @@ import {
   ChevronDown,
   ChevronRight,
   Link2,
+  Flower2,
+  Cross,
+  Heart,
 } from "lucide-react";
 import { AVATAR_DECORATIONS } from "@/lib/avatarDecorations";
 import { BADGE } from "@/lib/badge";
@@ -35,6 +38,12 @@ import { getChannelByOwner } from "@/lib/firestore/channels";
 import { useChannelStore } from "@/store/channel-store";
 import { useChatStore } from "@/store/chat-store";
 import { createProfileLink } from "@/lib/profile-links";
+import {
+  isProfileCardDecoration,
+  PROFILE_CARD_DECORATIONS,
+  type ProfileCardDecorationId,
+} from "@/lib/profileCardDecorations";
+import ProfileCardDecoration from "./ProfileCardDecoration";
 
 const ImageCropper = dynamic(() => import("../image-cropper/ImageCropper"), {
   ssr: false,
@@ -46,6 +55,12 @@ const FullProfileView = dynamic(() => import("./Fullprofileview"), {
 const ACCENT = "#A78BFA";
 const BIO_MAX = 120;
 const USE_STILL_PREVIEWS = true;
+const CARD_DECORATION_OPTIONS = [
+  { id: null, label: "None", Icon: null },
+  { id: "wildflowers", label: PROFILE_CARD_DECORATIONS.wildflowers.label, Icon: Flower2 },
+  { id: "violet-crosses", label: PROFILE_CARD_DECORATIONS["violet-crosses"].label, Icon: Cross },
+  { id: "pink-bows", label: PROFILE_CARD_DECORATIONS["pink-bows"].label, Icon: Heart },
+] as const;
 
 const BANNER_PRESETS = [
   { id: "purple-blue", value: "linear-gradient(135deg, #A78BFA, #60A5FA)" },
@@ -507,12 +522,14 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
   const [bannerGradient, setBannerGradient] = useState(BANNER_PRESETS[0].value);
   const [avatarBorder, setAvatarBorder] = useState(AVATAR_BORDERS[0].value);
   const [cardColor, setCardColor] = useState("#0f1520");
+  const [cardDecoration, setCardDecoration] = useState<ProfileCardDecorationId | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [draftBanner, setDraftBanner] = useState(BANNER_PRESETS[0].value);
   const [draftBorder, setDraftBorder] = useState(AVATAR_BORDERS[0].value);
   const [draftCardColor, setDraftCardColor] = useState("#0f1520");
+  const [draftCardDecoration, setDraftCardDecoration] = useState<ProfileCardDecorationId | null>(null);
   const [bannerIsImage, setBannerIsImage] = useState(false);
   const [draftBannerIsImage, setDraftBannerIsImage] = useState(false);
   const [bannerUploading, setBannerUploading] = useState(false);
@@ -616,6 +633,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
       setBannerIsImage(isImg);
       setAvatarBorder(ab);
       setCardColor(cc);
+      setCardDecoration(isProfileCardDecoration(data.cardDecoration) ? data.cardDecoration : null);
       setDraftBanner(bg);
       setDraftBannerIsImage(isImg);
       setDraftBorder(ab);
@@ -708,6 +726,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
     setDraftBannerIsImage(bannerIsImage);
     setDraftBorder(avatarBorder);
     setDraftCardColor(cardColor);
+    setDraftCardDecoration(cardDecoration);
     setDraftAvatar(null);
     setDraftBio(bio);
     setSaveError(false);
@@ -798,6 +817,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
         bannerIsImage: draftBannerIsImage,
         avatarBorder: draftBorder,
         cardColor: draftCardColor,
+        cardDecoration: draftCardDecoration,
         avatarDecoration: draftDecoration,
         featuredGift: draftFeaturedGift ?? null,
         showChannelInProfile: draftShowChannelInProfile,
@@ -809,6 +829,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
       setBannerIsImage(draftBannerIsImage);
       setAvatarBorder(draftBorder);
       setCardColor(draftCardColor);
+      setCardDecoration(draftCardDecoration);
       if (draftAvatar) setAvatar(draftAvatar);
       setShowChannelInProfile(draftShowChannelInProfile);
       setAvatarDecoration(draftDecoration);
@@ -857,6 +878,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
     ? avatarLocalPreview || draftAvatar || avatar
     : avatar;
   const activeCardColor = editing ? draftCardColor : cardColor;
+  const activeCardDecoration = editing ? draftCardDecoration : cardDecoration;
 
   const ambient = useMemo(
     () => activeBorder.match(/#[0-9a-fA-F]{6}/)?.[0] ?? ACCENT,
@@ -901,6 +923,10 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          <ProfileCardDecoration
+            value={activeCardDecoration}
+            belowBanner
+          />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-[5]"
@@ -1416,6 +1442,32 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
                   </div>
                 </AccordionSection>
 
+                <AccordionSection
+                  label="Card decoration"
+                  badge={
+                    draftCardDecoration && (
+                      <span className="text-[10px] text-violet-300">
+                        {PROFILE_CARD_DECORATIONS[draftCardDecoration].label}
+                      </span>
+                    )
+                  }
+                >
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {CARD_DECORATION_OPTIONS.map(({ id, label, Icon }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={draftCardDecoration === id}
+                        onClick={() => setDraftCardDecoration(id)}
+                        className="flex flex-col items-center justify-center gap-1 rounded-lg border border-white/10 px-1 py-2 text-[10px] text-white/75 transition-colors hover:bg-white/10 aria-pressed:border-violet-400/70 aria-pressed:bg-violet-500/15 aria-pressed:text-white"
+                      >
+                        {Icon && <Icon size={13} aria-hidden="true" />}
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </AccordionSection>
+
                 {saveError && (
                   <p className="text-[11px] text-red-400/80 text-center pt-2">
                     Couldn&apos;t save changes. Try again.
@@ -1540,6 +1592,7 @@ export default function ProfileModal({ onClose, userId }: ProfileModalProps) {
           bannerGradient={bannerGradient}
           bannerIsImage={bannerIsImage}
           cardColor={cardColor}
+          cardDecoration={cardDecoration}
           gifts={validGifts}
         />
       )}
