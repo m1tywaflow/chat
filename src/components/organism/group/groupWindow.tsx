@@ -1267,6 +1267,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     searching,
     goOlder,
     goNewer,
+    historySearch,
   } = useMessageSearch({
     messages,
     hasMore: hasMoreMessages,
@@ -1570,7 +1571,8 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
               onQueryChange={setSearchQuery}
               total={matchCount}
               activeIndex={activeIndex}
-              hasMore={hasMoreMessages}
+              historySearch={historySearch}
+              isLight={isLightTheme}
               loading={searching}
               onPrev={goOlder}
               onNext={goNewer}

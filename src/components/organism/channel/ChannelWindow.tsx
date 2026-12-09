@@ -1184,6 +1184,7 @@ export default function ChannelWindow({
     searching,
     goOlder,
     goNewer,
+    historySearch,
   } = useMessageSearch({
     messages: searchablePosts,
     hasMore: hasMorePosts,
@@ -1264,7 +1265,8 @@ export default function ChannelWindow({
             onQueryChange={setSearchQuery}
             total={matchCount}
             activeIndex={activeIndex}
-            hasMore={false}
+            historySearch={historySearch}
+            isLight={isLightTheme}
             loading={searching}
             onPrev={goOlder}
             onNext={goNewer}

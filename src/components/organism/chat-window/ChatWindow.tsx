@@ -3616,6 +3616,7 @@ export default function ChatWindow() {
     searching,
     goOlder,
     goNewer,
+    historySearch,
   } = useMessageSearch({
     messages,
     hasMore: hasMoreMessages,
@@ -3779,7 +3780,8 @@ export default function ChatWindow() {
               onQueryChange={setSearchQuery}
               total={matchCount}
               activeIndex={activeIndex}
-              hasMore={hasMoreMessages}
+              historySearch={historySearch}
+              isLight={isLightTheme}
               loading={searching}
               onPrev={goOlder}
               onNext={goNewer}

@@ -8,8 +8,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type MutableRefObject,
+  type RefObject,
 } from "react";
+import { getMessageTime, getSearchDateBounds, type MessageSearchDates } from "@/lib/messageSearchDates";
 
 const MAX_SEARCH_PAGES = 20;
 const MAX_LOAD_WAIT_FRAMES = 300;
@@ -22,7 +23,7 @@ function nextPaint() {
   );
 }
 
-function searchableText(m: any): string {
+function searchableText(m: SearchableMessage): string {
   if (m.poll?.question) return String(m.poll.question).toLowerCase();
   if (typeof m.text !== "string" || !m.text) return "";
   return m.text.replace(TOKEN_STRIP_RE, " ").toLowerCase();
@@ -30,7 +31,7 @@ function searchableText(m: any): string {
 
 function clearSearchHighlights() {
   if (typeof CSS === "undefined") return;
-  const registry = (CSS as any).highlights;
+  const registry = CSS.highlights;
   if (!registry) return;
   registry.delete("search-match");
   registry.delete("search-current");
@@ -43,8 +44,8 @@ function applySearchHighlights(
   idPrefix: string
 ) {
   if (typeof CSS === "undefined") return;
-  const registry = (CSS as any).highlights;
-  const HighlightCtor = (window as any).Highlight;
+  const registry = CSS.highlights;
+  const HighlightCtor = window.Highlight;
   if (!registry || !HighlightCtor) return;
 
   const all = new HighlightCtor();
@@ -71,6 +72,7 @@ function applySearchHighlights(
         let at = lower.indexOf(query, from);
         while (at !== -1) {
           const range = new Range();
+          if (at + query.length > value.length) break;
           range.setStart(node, at);
           range.setEnd(node, at + query.length);
           target.add(range);
@@ -86,16 +88,38 @@ function applySearchHighlights(
   registry.set("search-current", current);
 }
 
+type SearchableMessage = {
+  id: string;
+  text?: unknown;
+  poll?: { question?: unknown } | null;
+  deleted?: boolean;
+  createdAt?: unknown;
+};
+
+const EMPTY_DATES: MessageSearchDates = { from: "", to: "" };
+
+function emptySearch(key: string | null, open = false) {
+  return { key, open, query: "", dates: EMPTY_DATES };
+}
+
 interface UseMessageSearchOptions {
-  messages: any[];
+  messages: readonly SearchableMessage[];
   hasMore: boolean;
-  isLoadingOlderRef: MutableRefObject<boolean>;
-  loadOlderRef: MutableRefObject<() => Promise<void>>;
+  isLoadingOlderRef: RefObject<boolean>;
+  loadOlderRef: RefObject<() => Promise<void>>;
   scrollToMessage: (id: string) => void;
   idPrefix: string;
   resetKey: string | null;
   enabled?: boolean;
   renderToken?: unknown;
+}
+
+export interface HistorySearchControls {
+  dates: MessageSearchDates;
+  setDates: (dates: MessageSearchDates) => void;
+  canSearchFurther: boolean;
+  searchFurther: () => void;
+  error: string | null;
 }
 
 export function useMessageSearch({
@@ -109,164 +133,194 @@ export function useMessageSearch({
   enabled = true,
   renderToken,
 }: UseMessageSearchOptions) {
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [storedSearch, setSearch] = useState(() => emptySearch(resetKey));
+  const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
   const [searching, setSearching] = useState(false);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
 
-  const hasMoreRef = useRef(hasMore);
-  const matchIdsRef = useRef<string[]>(EMPTY_IDS);
-  const normalizedQueryRef = useRef("");
-  const searchingRef = useRef(false);
-  const autoSearchedRef = useRef("");
-  const scrollRef = useRef(scrollToMessage);
+  if (storedSearch.key !== resetKey) setSearch(emptySearch(resetKey));
+  const search = storedSearch.key === resetKey ? storedSearch : emptySearch(resetKey);
+  const searchOpen = enabled && search.open;
+  const searchQuery = search.query;
+  const dates = search.dates;
+  const normalizedInput = searchQuery.trim().toLowerCase();
+  const normalizedQuery = useDeferredValue(normalizedInput);
+  const { from, toExclusive, invalid } = useMemo(() => getSearchDateBounds(dates), [dates]);
+  const hasDates = from !== null || toExclusive !== null;
+  const criteriaKey = searchOpen && !invalid && normalizedInput === normalizedQuery &&
+    (normalizedQuery || hasDates)
+    ? JSON.stringify([resetKey, normalizedQuery, dates.from, dates.to])
+    : null;
 
-  useLayoutEffect(() => {
-    hasMoreRef.current = hasMore;
-    scrollRef.current = scrollToMessage;
-  });
+  const oldest = messages[0];
+  const oldestTime = from === null ? null : getMessageTime(oldest?.createdAt);
+  const canSearchFurther = Boolean(criteriaKey && hasMore && oldest &&
+    (from === null || oldestTime === null || oldestTime >= from));
 
-  const deferredQuery = useDeferredValue(searchQuery);
-  const normalizedQuery = deferredQuery.trim().toLowerCase();
-
-  const matchIds = useMemo<string[]>(() => {
-    if (!searchOpen || !normalizedQuery) return EMPTY_IDS;
-    const out: string[] = [];
+  const matchIds = useMemo(() => {
+    if (!criteriaKey) return EMPTY_IDS;
+    const matches: string[] = [];
     for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m.deleted) continue;
-      if (searchableText(m).includes(normalizedQuery)) out.push(m.id);
+      const message = messages[i];
+      if (message.deleted) continue;
+      if (hasDates) {
+        const time = getMessageTime(message.createdAt);
+        if (time === null || (from !== null && time < from) ||
+          (toExclusive !== null && time >= toExclusive)) continue;
+      }
+      if (!normalizedQuery || searchableText(message).includes(normalizedQuery)) matches.push(message.id);
     }
-    return out.length ? out : EMPTY_IDS;
-  }, [searchOpen, normalizedQuery, messages]);
+    return matches;
+  }, [criteriaKey, messages, hasDates, from, toExclusive, normalizedQuery]);
+
+  const selectedIndex = selection && selection.key === criteriaKey ? matchIds.indexOf(selection.id) : -1;
+  const activeIndex = matchIds.length ? Math.max(selectedIndex, 0) : -1;
+  const activeMatchId = matchIds[activeIndex] ?? null;
+
+  const latest = useRef({
+    key: criteriaKey,
+    oldestId: oldest?.id,
+    matchIds,
+    canSearchFurther,
+  });
+  const scrollRef = useRef(scrollToMessage);
+  const searchingRef = useRef(false);
+  const autoSearchedRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
-    matchIdsRef.current = matchIds;
-    normalizedQueryRef.current = normalizedQuery;
-  }, [matchIds, normalizedQuery]);
-
-  const rawActiveIdx = activeMatchId ? matchIds.indexOf(activeMatchId) : -1;
-  const activeIndex = matchIds.length ? Math.max(rawActiveIdx, 0) : -1;
+    latest.current = { key: criteriaKey, oldestId: oldest?.id, matchIds, canSearchFurther };
+    scrollRef.current = scrollToMessage;
+    return () => { latest.current.key = null; };
+  }, [criteriaKey, oldest?.id, matchIds, canSearchFurther, scrollToMessage]);
 
   const deepen = useCallback(async () => {
-    if (searchingRef.current) return;
+    const start = latest.current;
+    const key = start.key;
+    if (searchingRef.current || !key || !start.canSearchFurther) return;
     searchingRef.current = true;
     setSearching(true);
-    const before = matchIdsRef.current.length;
-    const startQuery = normalizedQueryRef.current;
+    setErrorKey(null);
+
+    const previousLastMatch = start.matchIds.at(-1);
     try {
-      for (let i = 0; i < MAX_SEARCH_PAGES && hasMoreRef.current; i++) {
+      for (let i = 0; i < MAX_SEARCH_PAGES && latest.current.canSearchFurther; i++) {
         let waited = 0;
-        while (isLoadingOlderRef.current && waited < MAX_LOAD_WAIT_FRAMES) {
+        while (latest.current.key === key && isLoadingOlderRef.current && waited < MAX_LOAD_WAIT_FRAMES) {
           await nextPaint();
           waited++;
-          if (normalizedQueryRef.current !== startQuery) break;
         }
-        if (normalizedQueryRef.current !== startQuery) break;
+        if (latest.current.key !== key || !latest.current.canSearchFurther) break;
+        if (isLoadingOlderRef.current) {
+          setErrorKey(key);
+          break;
+        }
+
+        const beforePage = latest.current.oldestId;
         await loadOlderRef.current();
         await nextPaint();
-        if (normalizedQueryRef.current !== startQuery) break;
-        if (matchIdsRef.current.length > before) break;
+
+        const result = latest.current;
+        if (result.key !== key) break;
+        const previousIndex = previousLastMatch ? result.matchIds.indexOf(previousLastMatch) : -1;
+        const nextMatch = !previousLastMatch || previousIndex >= 0
+          ? result.matchIds[previousIndex + 1]
+          : result.matchIds.find((id) => !start.matchIds.includes(id));
+        if (nextMatch) {
+          setSelection({ key, id: nextMatch });
+          break;
+        }
+        if (result.canSearchFurther && result.oldestId === beforePage) {
+          setErrorKey(key);
+          break;
+        }
       }
+    } catch {
+      if (latest.current.key === key) setErrorKey(key);
     } finally {
       searchingRef.current = false;
       setSearching(false);
     }
-    if (normalizedQueryRef.current !== startQuery) return;
-    const after = matchIdsRef.current;
-    if (after.length > before) setActiveMatchId(after[before]);
   }, [isLoadingOlderRef, loadOlderRef]);
 
-  useEffect(() => {
-    setSearchOpen(false);
-    setSearchQuery("");
-    setActiveMatchId(null);
+  const openSearch = useCallback(() => {
+    setSearch((current) => current.key === resetKey ? { ...current, open: true } : emptySearch(resetKey, true));
+  }, [resetKey]);
+
+  const closeSearch = useCallback(() => {
+    setSearch(emptySearch(resetKey));
+    setSelection(null);
   }, [resetKey]);
 
   useEffect(() => {
     if (!enabled) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        setSearchOpen(true);
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        openSearch();
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [enabled]);
+  }, [enabled, openSearch]);
 
   useEffect(() => {
-    if (!searchOpen || !normalizedQuery) {
-      setActiveMatchId(null);
+    if (activeMatchId) scrollRef.current(activeMatchId);
+  }, [activeMatchId, criteriaKey]);
+
+  useEffect(() => {
+    if (!criteriaKey) {
+      autoSearchedRef.current = null;
       return;
     }
-    setActiveMatchId(matchIdsRef.current[0] ?? null);
-  }, [searchOpen, normalizedQuery]);
+    if (!canSearchFurther || matchIds.length > 0 || searching || autoSearchedRef.current === criteriaKey) return;
+    autoSearchedRef.current = criteriaKey;
+    // Keep the search state updates outside the effect's synchronous render phase.
+    void Promise.resolve().then(() => {
+      if (latest.current.key === criteriaKey) return deepen();
+    });
+  }, [criteriaKey, canSearchFurther, matchIds.length, searching, deepen]);
 
   useEffect(() => {
-    if (!activeMatchId) return;
-    scrollRef.current(activeMatchId);
-  }, [activeMatchId]);
-
-  useEffect(() => {
-    if (!searchOpen || !normalizedQuery) {
-      autoSearchedRef.current = "";
-      return;
-    }
-    if (matchIds.length > 0 || !hasMore || searching) return;
-    if (autoSearchedRef.current === normalizedQuery) return;
-    autoSearchedRef.current = normalizedQuery;
-    deepen();
-  }, [
-    searchOpen,
-    normalizedQuery,
-    matchIds.length,
-    hasMore,
-    searching,
-    deepen,
-  ]);
-
-  useEffect(() => {
-    if (!searchOpen || !normalizedQuery || matchIds.length === 0) {
+    if (!normalizedQuery || matchIds.length === 0) {
       clearSearchHighlights();
       return;
     }
     applySearchHighlights(matchIds, normalizedQuery, activeMatchId, idPrefix);
-  }, [
-    searchOpen,
-    normalizedQuery,
-    matchIds,
-    activeMatchId,
-    idPrefix,
-    renderToken,
-  ]);
-
-  useEffect(() => () => clearSearchHighlights(), []);
-
-  const openSearch = useCallback(() => setSearchOpen(true), []);
-
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setSearchQuery("");
-    setActiveMatchId(null);
-  }, []);
+    return clearSearchHighlights;
+  }, [normalizedQuery, matchIds, activeMatchId, idPrefix, renderToken]);
 
   function goOlder() {
-    if (activeIndex + 1 < matchIds.length) {
-      setActiveMatchId(matchIds[activeIndex + 1]);
-    } else if (hasMore) {
-      deepen();
+    if (criteriaKey && activeIndex + 1 < matchIds.length) {
+      setSelection({ key: criteriaKey, id: matchIds[activeIndex + 1] });
+    } else if (canSearchFurther) {
+      void deepen();
     }
   }
 
   function goNewer() {
-    if (activeIndex > 0) setActiveMatchId(matchIds[activeIndex - 1]);
+    if (criteriaKey && activeIndex > 0) {
+      setSelection({ key: criteriaKey, id: matchIds[activeIndex - 1] });
+    }
   }
+
+  const historySearch: HistorySearchControls = {
+    dates,
+    setDates: (value) => {
+      setSelection(null);
+      setSearch({ ...search, dates: value });
+    },
+    canSearchFurther,
+    searchFurther: deepen,
+    error: criteriaKey && criteriaKey === errorKey ? "Couldn’t load older messages. Try again." : null,
+  };
 
   return {
     searchOpen,
     searchQuery,
-    setSearchQuery,
+    setSearchQuery: (query: string) => {
+      setSelection(null);
+      setSearch({ ...search, query });
+    },
     openSearch,
     closeSearch,
     matchCount: matchIds.length,
@@ -274,5 +328,6 @@ export function useMessageSearch({
     searching,
     goOlder,
     goNewer,
+    historySearch,
   };
 }
