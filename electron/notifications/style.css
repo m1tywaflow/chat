@@ -1,0 +1,137 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: transparent;
+  color: #f3effa;
+  font: 13px "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.toast {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid #3b2e51;
+  border-radius: 12px;
+  background: #191325;
+}
+
+button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.open {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 11px;
+  border: 0;
+  padding: 8px 33px 8px 11px;
+  background: transparent;
+  text-align: left;
+}
+
+.open:hover {
+  background: #211830;
+}
+
+.avatar {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #4a3867;
+  border-radius: 50%;
+  background: #302241;
+  color: #d3b9f4;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.content {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.app-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #b19dce;
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.app-name img {
+  width: 12px;
+  height: 12px;
+}
+
+.sender {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #c8bed6;
+  font-size: 12px;
+  line-height: 14px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: #a79ab8;
+}
+
+.dismiss:hover {
+  background: #38294b;
+  color: #fff;
+}
+
+button:focus-visible {
+  outline: 1px solid #ae96cd;
+  outline-offset: -2px;
+}

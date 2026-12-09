@@ -66,6 +66,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useLayoutEffect, useRef } from "react";
 import Header from "../header/header";
 import SideBar from "../side-bar/SideBar";
 import ChatWindow from "../chat-window/ChatWindow";
@@ -74,29 +75,60 @@ import GroupWindow from "../group/groupWindow";
 import PostCommentsView from "../channel/PostCommentsView";
 import ChatStickerLayout from "../chat-window/ChatStickerLayout";
 import { useChannelStore } from "@/store/channel-store";
+import { useChatStore } from "@/store/chat-store";
 import { useGroupStore } from "@/store/group-store";
 import { useCallStore } from "@/store/call-store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCallListener } from "@/hooks/useCallListener";
 import { useResizableSidebar } from "@/hooks/useResizableSidebar";
+import { openConversation } from "@/lib/mergeConversations";
 import IncomingCallModal from "../calls/IncomingCallModal";
 
 const CallWindow = dynamic(() => import("../calls/CallWindow"), { ssr: false });
 
 export default function MainSection() {
+  const activeChatId = useChatStore((s) => s.activeChatId);
   const activeChannelId = useChannelStore((s) => s.activeChannelId);
   const activeCommentsPostId = useChannelStore((s) => s.activeCommentsPostId);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
   const { firebaseUser } = useCurrentUser();
   const activeCallId = useCallStore((s) => s.activeCall?.id);
+  const hasActiveConversation = Boolean(activeChatId || activeGroupId || activeChannelId || activeCommentsPostId);
+  const goingBack = useRef(false);
 
   useCallListener(firebaseUser?.uid);
 
   const { width: sidebarWidth, isDragging, onHandleMouseDown } = useResizableSidebar();
 
+  useLayoutEffect(() => {
+    function handleHistoryChange(event: PopStateEvent) {
+      goingBack.current = false;
+      if (hasActiveConversation && !event.state?.nexoConversationOpen) {
+        openConversation(null, null);
+      }
+    }
+
+    window.addEventListener("popstate", handleHistoryChange);
+    // Keep a single Back step to the overview, even when switching between conversations.
+    if (hasActiveConversation && !window.history.state?.nexoConversationOpen) {
+      window.history.pushState({ ...window.history.state, nexoConversationOpen: true }, "");
+    }
+    return () => window.removeEventListener("popstate", handleHistoryChange);
+  }, [hasActiveConversation]);
+
+  function goBackToConversations() {
+    if (goingBack.current) return;
+    if (!window.history.state?.nexoConversationOpen) {
+      openConversation(null, null);
+      return;
+    }
+    goingBack.current = true;
+    window.history.back();
+  }
+
   return (
     <section className="w-full mx-auto h-screen flex flex-col">
-      <Header />
+      <Header onBackToConversations={hasActiveConversation ? goBackToConversations : undefined} />
 
       <div className="flex flex-1 h-screen overflow-hidden min-w-0">
         <div

@@ -10,12 +10,14 @@ const {
   desktopCapturer,
 } = require("electron");
 const path = require("path");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron's main entry point is CommonJS.
+const { createDesktopNotifications } = require("./notifications/main");
 
 app.disableHardwareAcceleration();
 
 let mainWindow;
 let tray;
-let notificationWindow = null;
+let desktopNotifications;
 let pickerWindow = null;
 
 let unreadCount = 0;
@@ -32,11 +34,6 @@ const APP_ICON = path.join(
 );
 const TRAY_ICON = path.join(__dirname, "icons/tray.png");
 const TRAY_ICON_UNREAD = path.join(__dirname, "icons/tray-unread.png");
-
-const NOTIF_WIDTH = 380;
-const NOTIF_HEIGHT = 100;
-const NOTIF_MARGIN = 16;
-const MOUSE_POLL_INTERVAL = 50;
 
 const ALLOWED_PERMISSIONS = new Set([
   "media",
@@ -233,6 +230,15 @@ function createWindow() {
 
   mainWindow.on("unmaximize", () => {
     mainWindow.webContents.send("window-maximized-change", false);
+  });
+
+  mainWindow.on("app-command", (event, command) => {
+    if (command !== "browser-backward") return;
+    const history = mainWindow.webContents.navigationHistory;
+    if (history.canGoBack()) {
+      event.preventDefault();
+      history.goBack();
+    }
   });
 
   mainWindow.loadURL(APP_URL).catch((err) => {
@@ -438,70 +444,6 @@ function setupSession() {
   });
 }
 
-function getActiveDisplay() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    return screen.getDisplayMatching(mainWindow.getBounds());
-  }
-  return screen.getPrimaryDisplay();
-}
-
-function positionNotificationWindow() {
-  if (!notificationWindow || notificationWindow.isDestroyed()) return;
-
-  const display = getActiveDisplay();
-  const area = display.workArea;
-
-  notificationWindow.setBounds({
-    x: Math.round(area.x + area.width - NOTIF_WIDTH - NOTIF_MARGIN),
-    y: Math.round(area.y + area.height - NOTIF_HEIGHT - NOTIF_MARGIN),
-    width: NOTIF_WIDTH,
-    height: NOTIF_HEIGHT,
-  });
-}
-
-function createNotificationWindow() {
-  notificationWindow = new BrowserWindow({
-    width: NOTIF_WIDTH,
-    height: NOTIF_HEIGHT,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    show: false,
-    hasShadow: false,
-    focusable: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-
-  notificationWindow.setIgnoreMouseEvents(true, { forward: true });
-
-  notificationWindow.loadURL(APP_URL + "/notification").catch((err) => {
-    console.error("[notificationWindow loadURL] failed:", err);
-  });
-
-  notificationWindow.webContents.on(
-    "did-fail-load",
-    (_e, errorCode, errorDescription, validatedURL) => {
-      console.error(
-        "[notification did-fail-load]",
-        errorCode,
-        errorDescription,
-        validatedURL
-      );
-    }
-  );
-
-  notificationWindow.on("closed", () => {
-    stopMousePolling();
-    notificationWindow = null;
-  });
-}
-
 function createTray() {
   const icon = loadTrayIcon(TRAY_ICON, APP_ICON);
   if (icon.isEmpty()) {
@@ -550,60 +492,19 @@ function createTray() {
   });
 }
 
-let mousePollInterval = null;
+ipcMain.on("new-message", (event, data) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+  if (typeof data?.chatId !== "string" || !data.chatId) return;
 
-function startMousePolling() {
-  if (mousePollInterval) return;
-
-  mousePollInterval = setInterval(() => {
-    if (!notificationWindow || notificationWindow.isDestroyed()) {
-      stopMousePolling();
-      return;
-    }
-
-    const cursor = screen.getCursorScreenPoint();
-    const bounds = notificationWindow.getBounds();
-
-    const isInside =
-      cursor.x >= bounds.x &&
-      cursor.x <= bounds.x + bounds.width &&
-      cursor.y >= bounds.y &&
-      cursor.y <= bounds.y + bounds.height;
-
-    notificationWindow.setIgnoreMouseEvents(!isInside, { forward: true });
-  }, MOUSE_POLL_INTERVAL);
-}
-
-function stopMousePolling() {
-  if (mousePollInterval) {
-    clearInterval(mousePollInterval);
-    mousePollInterval = null;
-  }
-}
-
-ipcMain.on("new-message", (_, data) => {
   unreadCount++;
   updateTrayIcon();
 
-  if (!notificationWindow || notificationWindow.isDestroyed()) return;
-
-  notificationWindow.setIgnoreMouseEvents(true, { forward: true });
-  positionNotificationWindow();
-  notificationWindow.show();
-  notificationWindow.webContents.send("show-notification", data);
-  startMousePolling();
-});
-
-ipcMain.on("toast-count-changed", (_, count) => {
-  if (!notificationWindow || notificationWindow.isDestroyed()) return;
-
-  if (count <= 0) {
-    notificationWindow.setIgnoreMouseEvents(true, { forward: true });
-    notificationWindow.hide();
-    stopMousePolling();
-  } else {
-    positionNotificationWindow();
-  }
+  desktopNotifications?.show({
+    chatId: data.chatId,
+    title: typeof data.title === "string" ? data.title : "",
+    body: typeof data.body === "string" ? data.body : "",
+    avatar: typeof data.avatar === "string" ? data.avatar : "",
+  });
 });
 
 ipcMain.on("reset-unread", () => {
@@ -615,8 +516,8 @@ ipcMain.on("reset-unread", () => {
   }
 });
 
-ipcMain.on("open-chat-request", (_, chatId) => {
-  if (!mainWindow) return;
+function openChatFromNotification(chatId) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
 
   if (mainWindow.isMinimized()) {
     mainWindow.restore();
@@ -625,11 +526,27 @@ ipcMain.on("open-chat-request", (_, chatId) => {
   mainWindow.show();
   mainWindow.focus();
   mainWindow.webContents.send("open-chat", chatId);
-});
+}
 
 app.whenReady().then(() => {
   setupSession();
   createWindow();
   createTray();
-  createNotificationWindow();
+  desktopNotifications = createDesktopNotifications({
+    BrowserWindow,
+    ipcMain,
+    screen,
+    getDisplay: () => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) {
+        return screen.getDisplayMatching(mainWindow.getBounds());
+      }
+      return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    },
+    onOpen: openChatFromNotification,
+  });
+});
+
+app.on("before-quit", () => {
+  app.isQuiting = true;
+  desktopNotifications?.dispose();
 });

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; media-src 'self';">
+    <link rel="stylesheet" href="./style.css">
+    <script defer src="./renderer.js"></script>
+    <title>Nexo notification</title>
+  </head>
+  <body>
+    <article id="toast" class="toast">
+      <button id="open" class="open" type="button" aria-label="Open chat">
+        <span class="avatar" aria-hidden="true">
+          <span id="initial"></span>
+          <img id="avatar" alt="" hidden>
+        </span>
+        <span class="content">
+          <span class="app-name"><img src="../icons/32x32.png" alt="">Nexo</span>
+          <strong id="sender" class="sender"></strong>
+          <span id="message" class="message"></span>
+        </span>
+      </button>
+      <button id="dismiss" class="dismiss" type="button" aria-label="Dismiss notification">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+        </svg>
+      </button>
+    </article>
+    <audio id="sound" preload="auto" src="../../public/sound/notifyNew.mp3"></audio>
+  </body>
+</html>

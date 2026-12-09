@@ -66,7 +66,9 @@ import { Minus, Square, Copy, X } from "lucide-react";
 
 type ElectronAPI = NonNullable<Window["electronAPI"]>;
 
-export default function Header() {
+export default function Header({ onBackToConversations }: {
+  onBackToConversations?: () => void;
+}) {
   const [api, setApi] = useState<ElectronAPI | null>(null);
   const [maximized, setMaximized] = useState(false);
 
@@ -108,22 +110,29 @@ export default function Header() {
       />
 
       {/* Brand */}
-      <div className="relative flex items-center gap-3">
+      <button
+        type="button"
+        onClick={onBackToConversations}
+        disabled={!onBackToConversations}
+        aria-label="Back to conversations"
+        title={onBackToConversations ? "Back to conversations" : undefined}
+        className="relative flex items-center gap-3 rounded-sm [-webkit-app-region:no-drag] enabled:cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a996ff]"
+      >
         <img
           src="/logo.png"
-          alt="Nexo"
+          alt=""
           width={28}
           height={28}
           className="object-contain [filter:drop-shadow(0_0_10px_rgba(124,92,255,0.55))]"
         />
 
-        <div className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5">
           <span className="text-[16px] font-semibold tracking-[0.2em] text-white [text-shadow:0_0_20px_rgba(169,150,255,0.4)]">
             NEXO
           </span>
           <span className="h-1 w-1 rounded-full bg-[#a996ff] shadow-[0_0_8px_2px_rgba(124,92,255,0.8)]" />
-        </div>
-      </div>
+        </span>
+      </button>
 
       {/* Electron window controls */}
       {api && (

@@ -16,9 +16,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
 
   onOpenChat(callback) {
-    ipcRenderer.on("open-chat", (_, chatId) => {
-      callback(chatId);
-    });
+    const listener = (_, chatId) => callback(chatId);
+    ipcRenderer.on("open-chat", listener);
+    return () => ipcRenderer.removeListener("open-chat", listener);
   },
 
   openChatFromNotification(chatId) {

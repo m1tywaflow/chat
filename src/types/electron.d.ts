@@ -33,11 +33,12 @@ declare global {
         title: string;
         body: string;
         chatId: string;
+        avatar?: string;
       }) => void;
 
       resetUnread: () => void;
 
-      onOpenChat: (callback: (chatId: string) => void) => void;
+      onOpenChat: (callback: (chatId: string) => void) => () => void;
 
       onNotification: (
         callback: (data: {

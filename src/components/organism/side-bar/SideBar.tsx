@@ -89,7 +89,6 @@ interface DeleteConfirm {
 export default function SideBar() {
   const chats = useChatStore((s) => s.chats);
   const setChats = useChatStore((s) => s.setChats);
-  const setActiveChat = useChatStore((s) => s.setActiveChat);
   const activeChannelId = useChannelStore((s) => s.activeChannelId);
   const setActiveChannel = useChannelStore((s) => s.setActiveChannel);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
@@ -186,6 +185,7 @@ export default function SideBar() {
           title: payload.senderName,
           body: payload.text,
           chatId: payload.chatId,
+          avatar: payload.senderAvatar,
         });
       }
     );
@@ -300,10 +300,10 @@ export default function SideBar() {
   }, [channelMenuOpen]);
 
   useEffect(() => {
-    window.electronAPI?.onOpenChat((chatId: string) => {
-      setActiveChat(chatId);
+    return window.electronAPI?.onOpenChat((chatId) => {
+      openConversation("chat", chatId);
     });
-  }, [setActiveChat]);
+  }, []);
 
   async function openChat(otherUid: string) {
     if (!firebaseUser) return;
