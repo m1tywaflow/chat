@@ -898,8 +898,10 @@ export default function SideBar() {
 
       {createChannelOpen && firebaseUser && (
         <CreateChannelModal
+          key={firebaseUser.uid}
           uid={firebaseUser.uid}
           username={myUsername}
+          isLight={isLight}
           onClose={() => setCreateChannelOpen(false)}
           onCreated={(channelId) => setActiveChannel(channelId)}
         />
@@ -907,8 +909,10 @@ export default function SideBar() {
 
       {createGroupOpen && firebaseUser && (
         <CreateGroupModal
+          key={firebaseUser.uid}
           uid={firebaseUser.uid}
           username={myUsername}
+          isLight={isLight}
           contacts={chats
             .filter((c) => !c.isSaved)
             .map((c) => ({
@@ -917,10 +921,7 @@ export default function SideBar() {
               avatarUrl: c.participant.avatar,
             }))}
           onClose={() => setCreateGroupOpen(false)}
-          onCreated={(groupId) => {
-            setActiveGroup(groupId);
-            setCreateGroupOpen(false);
-          }}
+          onCreated={setActiveGroup}
         />
       )}
 

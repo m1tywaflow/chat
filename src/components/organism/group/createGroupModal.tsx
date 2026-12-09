@@ -1,33 +1,11 @@
 "use client";
 
-import { useState, useRef, useMemo, useEffect, useCallback } from "react";
-import {
-  X,
-  Camera,
-  Users,
-  Check,
-  Search,
-  Trash2,
-  AlertCircle,
-} from "lucide-react";
+import { Search, X } from "lucide-react";
+import { memo, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createGroup } from "@/lib/firestore/groups";
-
-async function uploadAvatar(file: File): Promise<string> {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("upload_preset", "jhravxtb");
-  formData.append("folder", "group_avatars");
-  const res = await fetch(
-    "https://api.cloudinary.com/v1_1/dgylh67ms/image/upload",
-    { method: "POST", body: formData }
-  );
-  if (!res.ok) throw new Error("Upload failed");
-  const data = await res.json();
-  return data.secure_url;
-}
-
-const GLASS_PANEL =
-  "bg-[rgba(13,11,23,0.55)] [backdrop-filter:blur(24px)_saturate(160%)] [-webkit-backdrop-filter:blur(24px)_saturate(160%)] border border-[rgba(168,147,255,0.16)] shadow-[0_10px_40px_0_rgba(8,4,24,0.55),inset_0_0_1px_1px_rgba(255,255,255,0.05)]";
+import CreateConversationDialog from "../conversation-create/CreateConversationDialog";
+import styles from "../conversation-create/CreateConversationDialog.module.css";
+import memberStyles from "./createGroupModal.module.css";
 
 interface ContactOption {
   uid: string;
@@ -35,427 +13,171 @@ interface ContactOption {
   avatarUrl?: string | null;
 }
 
+const MemberPicker = memo(function MemberPicker({
+  contacts,
+  selected,
+  selectedContacts,
+  setSelected,
+  busy,
+}: {
+  contacts: ContactOption[];
+  selected: Set<string>;
+  selectedContacts: ContactOption[];
+  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  busy: boolean;
+}) {
+  const titleId = useId();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const filtered = useMemo(
+    () => query ? contacts.filter((contact) => contact.username.toLowerCase().includes(query)) : contacts,
+    [contacts, query]
+  );
+  const allFilteredSelected = filtered.length > 0 && filtered.every(({ uid }) => selected.has(uid));
+
+  function toggleContact(uid: string) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  }
+
+  function toggleResults() {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      for (const { uid } of filtered) {
+        if (allFilteredSelected) next.delete(uid);
+        else next.add(uid);
+      }
+      return next;
+    });
+  }
+
+  return (
+    <section className={memberStyles.members} aria-labelledby={titleId}>
+      <div className={memberStyles.memberHeading}>
+        <h3 id={titleId}>Members</h3>
+        <span aria-live="polite">
+          {selectedContacts.length ? `${selectedContacts.length} selected` : "Select at least one"}
+        </span>
+      </div>
+      {contacts.length > 0 && (
+        <div className={`${styles.field} ${memberStyles.search}`}>
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search contacts"
+            placeholder="Search contacts"
+            value={search}
+            readOnly={busy}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.preventDefault();
+            }}
+          />
+        </div>
+      )}
+      {selectedContacts.length > 0 && (
+        <div className={memberStyles.chips} aria-label="Selected members">
+          {selectedContacts.map(({ uid, username }) => (
+            <button type="button" key={uid} disabled={busy} onClick={() => toggleContact(uid)} aria-label={`Remove ${username}`}>
+              <span>{username}</span>
+              <X size={12} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
+      {filtered.length > 0 ? (
+        <div className={memberStyles.results}>
+          <div className={memberStyles.bulk}>
+            <button type="button" disabled={busy} onClick={toggleResults}>
+              {allFilteredSelected ? "Deselect" : "Select"} {query ? "results" : "all"}
+            </button>
+          </div>
+          <ul className={memberStyles.contacts}>
+            {filtered.map(({ uid, username, avatarUrl }) => (
+              <li key={uid}>
+                <label className={memberStyles.contact} data-selected={selected.has(uid) || undefined}>
+                  <span className={memberStyles.contactAvatar} aria-hidden="true">
+                    {avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- Existing remote contact avatars use browser lazy loading.
+                      <img src={avatarUrl} alt="" width={28} height={28} loading="lazy" decoding="async" />
+                    ) : username[0]?.toLocaleUpperCase()}
+                  </span>
+                  <span className={memberStyles.contactName}>{username}</span>
+                  <input type="checkbox" checked={selected.has(uid)} disabled={busy} onChange={() => toggleContact(uid)} />
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className={memberStyles.empty}>{contacts.length ? "No contacts match your search." : "Start a chat to add someone to a group."}</p>
+      )}
+    </section>
+  );
+});
+
 export default function CreateGroupModal({
   uid,
   username,
+  isLight,
   contacts,
   onClose,
   onCreated,
 }: {
   uid: string;
   username: string;
+  isLight: boolean;
   contacts: ContactOption[];
   onClose: () => void;
   onCreated: (groupId: string) => void;
 }) {
+  const id = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
-  const [isDraggingAvatar, setIsDraggingAvatar] = useState(false);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
-  const nameRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    nameRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !creating) onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [creating, onClose]);
-
-  const filteredContacts = useMemo(() => {
-    if (!search.trim()) return contacts;
-    const q = search.toLowerCase();
-    return contacts.filter((c) => c.username.toLowerCase().includes(q));
-  }, [contacts, search]);
-
-  const selectedContacts = useMemo(
-    () => contacts.filter((c) => selected.has(c.uid)),
-    [contacts, selected]
-  );
-
-  const allFilteredSelected =
-    filteredContacts.length > 0 &&
-    filteredContacts.every((c) => selected.has(c.uid));
-
-  function setAvatarFromFile(file: File) {
-    if (!file.type.startsWith("image/")) return;
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
-  }
-
-  function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAvatarFromFile(file);
-  }
-
-  function handleAvatarDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setIsDraggingAvatar(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) setAvatarFromFile(file);
-  }
-
-  function handleRemoveAvatar(e: React.MouseEvent) {
-    e.stopPropagation();
-    setAvatarFile(null);
-    setAvatarPreview(null);
-    if (fileRef.current) fileRef.current.value = "";
-  }
-
-  function toggleContact(contactUid: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(contactUid)) next.delete(contactUid);
-      else next.add(contactUid);
-      return next;
-    });
-  }
-
-  function toggleSelectAllFiltered() {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (allFilteredSelected) {
-        filteredContacts.forEach((c) => next.delete(c.uid));
-      } else {
-        filteredContacts.forEach((c) => next.add(c.uid));
-      }
-      return next;
-    });
-  }
-
-  const handleCreate = useCallback(async () => {
-    if (!name.trim() || selected.size === 0 || creating) return;
-    setCreating(true);
-    setError(null);
-    try {
-      let avatarUrl: string | null = null;
-      if (avatarFile) avatarUrl = await uploadAvatar(avatarFile);
-      const groupId = await createGroup(
-        uid,
-        username,
-        name.trim(),
-        Array.from(selected),
-        avatarUrl
-      );
-      onCreated(groupId);
-      onClose();
-    } catch (err) {
-      console.error("Create group failed:", err);
-      setError("Couldn't create the group. Please try again.");
-    } finally {
-      setCreating(false);
-    }
-  }, [name, selected, creating, avatarFile, uid, username, onCreated, onClose]);
-
-  function handleNameKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" && name.trim() && selected.size > 0) {
-      handleCreate();
-    }
-  }
-
-  const initial = name.trim() ? name.trim()[0].toUpperCase() : null;
-  const canCreate = !!name.trim() && selected.size > 0 && !creating;
-  const nameLen = name.trim().length;
+  const [selected, setSelected] = useState(() => new Set<string>());
+  const selectedContacts = useMemo(() => contacts.filter(({ uid }) => selected.has(uid)), [contacts, selected]);
+  const trimmedName = name.trim();
 
   return (
-    <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 p-4"
-      onClick={() => !creating && onClose()}
+    <CreateConversationDialog
+      kind="group"
+      description="Choose who to start a conversation with."
+      isLight={isLight}
+      name={name}
+      nameRef={nameRef}
+      canSubmit={Boolean(trimmedName) && selectedContacts.length > 0}
+      onCreate={(avatarUrl) => createGroup(uid, username, trimmedName, selectedContacts.map((contact) => contact.uid), avatarUrl)}
+      onClose={onClose}
+      onCreated={onCreated}
     >
-      <style>{`
-        @keyframes modalIn { from { opacity:0; transform:scale(0.97) translateY(10px); } to { opacity:1; transform:scale(1) translateY(0); } }
-        @keyframes rowIn { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes chipIn { from { opacity:0; transform:scale(0.85); } to { opacity:1; transform:scale(1); } }
-        @keyframes ringSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        @keyframes errorIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
-        .cgm-scroll::-webkit-scrollbar { width: 4px; }
-        .cgm-scroll::-webkit-scrollbar-track { background: transparent; }
-        .cgm-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.09); border-radius: 999px; }
-        .cgm-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.18); }
-        .cgm-chips::-webkit-scrollbar { display: none; }
-        .cgm-row { animation: rowIn 0.15s ease both; }
-        .cgm-chip { animation: chipIn 0.15s cubic-bezier(0.34,1.4,0.64,1) both; }
-        .cgm-error { animation: errorIn 0.15s ease both; }
-        .cgm-ring { background: conic-gradient(from 0deg, #7c5cff, #a78bfa, #2b1f78, #7c5cff); animation: ringSpin 3s linear infinite; }
-
-        /* Fields — lit glass panes, same treatment as CreateChannelModal */
-        .field-glass {
-          background: linear-gradient(
-            180deg,
-            rgba(255, 255, 255, 0.055) 0%,
-            rgba(255, 255, 255, 0.02) 100%
-          );
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
-          transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-        }
-        .field-glass:focus-within {
-          border-color: rgba(124, 92, 255, 0.5);
-          box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
-            0 0 0 3px rgba(124, 92, 255, 0.13);
-        }
-
-        .submit-glow {
-          position: relative;
-          box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.25),
-            0 8px 24px -8px rgba(124, 92, 255, 0.65);
-        }
-        .submit-glow:not(:disabled):hover {
-          box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.3),
-            0 10px 28px -6px rgba(124, 92, 255, 0.8);
-        }
-      `}</style>
-
-      <div
-        className="relative w-full max-w-[400px] rounded-2xl overflow-hidden"
-        style={{ animation: "modalIn 0.2s cubic-bezier(0.34,1.4,0.64,1)" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-[#7c5cff]/[0.14] blur-[110px]" />
-
-        <div className={`relative rounded-2xl flex flex-col ${GLASS_PANEL}`}>
-          <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-[#7c5cff]/[0.14] flex items-center justify-center">
-                <Users size={13} className="text-[#a996ff]" />
-              </div>
-              <h3 className="text-[14.5px] font-semibold text-white tracking-[-0.01em]">
-                New group
-              </h3>
-            </div>
-            <button
-              onClick={onClose}
-              disabled={creating}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-            >
-              <X size={14} />
-            </button>
+      {(busy) => (
+        <>
+          <div className={styles.field}>
+            <label htmlFor={`${id}-name`}>Group name</label>
+            <input
+              ref={nameRef}
+              id={`${id}-name`}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="e.g. Weekend plans"
+              maxLength={40}
+              required
+              readOnly={busy}
+            />
           </div>
-
-          <div className="px-5 pt-5 pb-5 flex flex-col gap-4">
-            <div className="flex items-center gap-3.5">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleAvatarChange}
-              />
-              <div
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDraggingAvatar(true);
-                }}
-                onDragLeave={() => setIsDraggingAvatar(false)}
-                onDrop={handleAvatarDrop}
-                className="group relative shrink-0 w-16 h-16 rounded-full cursor-pointer"
-              >
-                <div
-                  className={`absolute -inset-[3px] rounded-full transition-opacity duration-300 ${isDraggingAvatar ? "cgm-ring opacity-100" : "opacity-0"
-                    }`}
-                />
-                {avatarPreview || initial ? (
-                  <div className="absolute inset-0 rounded-full bg-gradient-to-br from-[#7c5cff] via-[#5b3df0] to-[#2b1f78]" />
-                ) : (
-                  <div
-                    className={`absolute inset-0 rounded-full border border-dashed transition-colors ${isDraggingAvatar
-                      ? "border-[#7c5cff] bg-[#7c5cff]/[0.06]"
-                      : "border-white/15 group-hover:border-[#7c5cff]/50"
-                      }`}
-                  />
-                )}
-                <div className="relative w-full h-full rounded-full overflow-hidden bg-[#12111f] flex items-center justify-center m-[1.5px] scale-[0.965]">
-                  {avatarPreview ? (
-                    <img
-                      src={avatarPreview}
-                      alt="avatar"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : initial ? (
-                    <span className="text-2xl font-semibold text-white/90">
-                      {initial}
-                    </span>
-                  ) : (
-                    <Camera
-                      size={17}
-                      className="text-white/25 group-hover:text-white/50 transition-colors"
-                    />
-                  )}
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Camera size={15} className="text-white" />
-                  </div>
-                </div>
-                {avatarPreview && (
-                  <button
-                    onClick={handleRemoveAvatar}
-                    className="absolute -bottom-1 -right-1 w-5 h-5 rounded-md bg-[#1a1826] border border-white/10 flex items-center justify-center text-zinc-400 hover:text-red-400 hover:border-red-400/30 transition-colors cursor-pointer shadow-md"
-                  >
-                    <Trash2 size={10} />
-                  </button>
-                )}
-              </div>
-              <div className="field-glass flex-1 min-w-0 relative rounded-xl h-11 flex items-center px-3.5">
-                <input
-                  ref={nameRef}
-                  value={name}
-                  onChange={(e) => setName(e.target.value.slice(0, 40))}
-                  onKeyDown={handleNameKeyDown}
-                  placeholder="Group name"
-                  className="w-full bg-transparent text-[14px] font-medium text-white placeholder-white/25 outline-none pr-8"
-                />
-                {nameLen > 0 && (
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[10px] text-white/20 tabular-nums pointer-events-none">
-                    {nameLen}/40
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="field-glass flex items-center gap-2.5 px-3.5 h-10 rounded-xl">
-              <Search size={14} className="text-white/25 shrink-0" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search contacts"
-                className="w-full bg-transparent text-[13px] text-white placeholder-white/25 outline-none"
-              />
-              {selected.size > 0 && (
-                <span className="shrink-0 text-[10.5px] font-semibold text-[#a996ff] tabular-nums whitespace-nowrap">
-                  {selected.size} {pluralizeMembers(selected.size)}
-                </span>
-              )}
-              {filteredContacts.length > 0 && (
-                <button
-                  onClick={toggleSelectAllFiltered}
-                  className="shrink-0 text-[11px] font-semibold text-[#a996ff] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {allFilteredSelected ? "Deselect all" : "Select all"}
-                </button>
-              )}
-            </div>
-            <div className="min-h-[30px]">
-              {selectedContacts.length > 0 && (
-                <div className="cgm-chips flex items-center gap-1.5 -mx-1 px-1 overflow-x-auto">
-                  {selectedContacts.map((c) => (
-                    <button
-                      key={c.uid}
-                      onClick={() => toggleContact(c.uid)}
-                      className="cgm-chip group shrink-0 flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.1] transition-colors cursor-pointer"
-                    >
-                      <div className="w-5 h-5 rounded-full overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
-                        {c.avatarUrl ? (
-                          <img
-                            src={c.avatarUrl}
-                            alt={c.username}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-[8px] text-white/70">
-                            {c.username[0]?.toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11.5px] text-white/80 max-w-[80px] truncate">
-                        {c.username}
-                      </span>
-                      <X
-                        size={10}
-                        className="text-white/35 group-hover:text-white/80 transition-colors"
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="cgm-scroll h-56 overflow-y-auto -mx-1.5 flex flex-col gap-0.5">
-              {filteredContacts.length === 0 && (
-                <div className="h-full flex flex-col items-center justify-center gap-1.5 text-center">
-                  <Search size={16} className="text-white/10" />
-                  <p className="text-[12px] text-white/25">No contacts found</p>
-                </div>
-              )}
-              {filteredContacts.map((c, i) => {
-                const isSelected = selected.has(c.uid);
-                return (
-                  <button
-                    key={c.uid}
-                    onClick={() => toggleContact(c.uid)}
-                    style={{ animationDelay: `${Math.min(i, 8) * 12}ms` }}
-                    className={`cgm-row flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-colors cursor-pointer text-left ${isSelected ? "bg-[#7c5cff]/[0.1]" : "hover:bg-white/[0.04]"
-                      }`}
-                  >
-                    <div className="relative w-8 h-8 rounded-full overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
-                      {c.avatarUrl ? (
-                        <img
-                          src={c.avatarUrl}
-                          alt={c.username}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-[12px] text-white/60">
-                          {c.username[0]?.toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <span className="flex-1 text-[13px] text-white/85 truncate">
-                      {c.username}
-                    </span>
-                    <div
-                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-all duration-150 ${isSelected
-                        ? "bg-gradient-to-br from-[#7c5cff] to-[#5b3df0] scale-100"
-                        : "border border-white/15 scale-95"
-                        }`}
-                    >
-                      {isSelected && (
-                        <Check size={11} className="text-white" strokeWidth={3} />
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {error && (
-              <div className="cgm-error flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/[0.08] border border-red-500/20">
-                <AlertCircle size={13} className="text-red-400 shrink-0" />
-                <p className="text-[11.5px] text-red-300">{error}</p>
-              </div>
-            )}
-
-            <button
-              onClick={handleCreate}
-              disabled={!canCreate}
-              className="submit-glow w-full h-11 rounded-xl text-[13.5px] font-semibold text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer bg-gradient-to-r from-[#7c5cff] to-[#5b3df0] hover:from-[#8d70ff] hover:to-[#6c4dff] active:scale-[0.98] flex items-center justify-center gap-2"
-            >
-              {creating ? (
-                <>
-                  <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                  Creating…
-                </>
-              ) : (
-                <>
-                  <Users size={15} />
-                  Create group
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+          <MemberPicker
+            contacts={contacts}
+            selected={selected}
+            selectedContacts={selectedContacts}
+            setSelected={setSelected}
+            busy={busy}
+          />
+        </>
+      )}
+    </CreateConversationDialog>
   );
-}
-
-function pluralizeMembers(n: number) {
-  return n === 1 ? "member" : "members";
 }
