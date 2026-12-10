@@ -65,7 +65,7 @@ import {
   DEFAULT_DARK,
   DEFAULT_LIGHT,
 } from "@/store/theme-store";
-import { useWindowVisibilityStore } from "@/store/window-visibility-store";
+import { canMarkConversationRead } from "@/hooks/useConversationUnread";
 import { openConversation } from "@/lib/mergeConversations";
 import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
@@ -145,19 +145,6 @@ export default function SideBar() {
   const isSearchComposingRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window.electronAPI?.onWindowVisibilityChange === "function") {
-      return window.electronAPI.onWindowVisibilityChange((visible) => {
-        useWindowVisibilityStore.getState().setVisible(visible);
-      });
-    } else {
-      console.warn("electronAPI.onWindowVisibilityChange missing", {
-        hasElectronAPI: !!window.electronAPI,
-        keys: window.electronAPI ? Object.keys(window.electronAPI) : null,
-      });
-    }
-  }, []);
-
-  useEffect(() => {
     if (!firebaseUser) return;
     ensureSavedChat(firebaseUser.uid).catch((err) => {
       console.error("Saved chat init failed:", err);
@@ -173,11 +160,7 @@ export default function SideBar() {
         setChatsLoadedFor(firebaseUser.uid);
       },
       (payload) => {
-        const { activeChatId } = useChatStore.getState();
-        const isThisChatOpen = activeChatId === payload.chatId;
-        const isWindowVisible = useWindowVisibilityStore.getState().isVisible;
-
-        if (isThisChatOpen && isWindowVisible) {
+        if (canMarkConversationRead("chat", payload.chatId, firebaseUser.uid)) {
           return;
         }
 

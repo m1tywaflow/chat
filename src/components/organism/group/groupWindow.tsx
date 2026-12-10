@@ -17,7 +17,6 @@ import {
   subscribeToGroupMessages,
   loadOlderGroupMessages,
   markGroupMessagesRead,
-  markGroupAsRead,
   toggleGroupReaction,
   editGroupMessage,
   deleteGroupMessage,
@@ -60,6 +59,7 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
+import { canMarkConversationRead, useConversationUnread } from "@/hooks/useConversationUnread";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
@@ -380,9 +380,6 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const preserveScrollRef = useRef<{ height: number; top: number } | null>(
     null
   );
-  const visibleRef = useRef(isWindowVisible);
-  const unreadRef = useRef(0);
-  const hasUnreadMentionsRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const hasMoreRef = useRef(false);
   const jumpingRef = useRef(false);
@@ -391,21 +388,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
   const scrollLocked = Boolean(msgMenu) || Boolean(pickerOpenId);
 
-  const clearUnread = useCallback(() => {
-    if (!groupId || !myUid) return;
-    const hasUnreadMentions = hasUnreadMentionsRef.current;
-    unreadRef.current = 0;
-    hasUnreadMentionsRef.current = false;
-    markGroupAsRead(groupId, myUid, hasUnreadMentions).catch(() => { });
-  }, [groupId, myUid]);
-
   useLayoutEffect(() => {
     myUidRef.current = myUid;
   }, [myUid]);
-
-  useLayoutEffect(() => {
-    visibleRef.current = isWindowVisible;
-  }, [isWindowVisible]);
 
   useLayoutEffect(() => {
     pendingRef.current = pendingMessages;
@@ -531,8 +516,16 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     return () => unsub();
   }, [groupId]);
 
+  useConversationUnread(
+    "group", groupId, myUid, isWindowVisible,
+    messagesGroupId === groupId ? messages.at(-1) : null,
+    myUid ? group?.unreadCounts?.[myUid] ?? 0 : 0,
+    myUid ? group?.unreadMentionCounts?.[myUid] ?? 0 : 0,
+  );
+
   useEffect(() => {
-    if (!groupId || !myUid || !isWindowVisible || messagesGroupId !== groupId)
+    if (!groupId || !myUid || !isWindowVisible || messagesGroupId !== groupId ||
+        !canMarkConversationRead("group", groupId, myUid))
       return;
     const ids: string[] = [];
     messages.forEach((m) => {
@@ -575,22 +568,13 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         setTypingUsers((prev) =>
           sameList(prev, typingList) ? prev : typingList
         );
-
-        const unread = data?.unreadCounts?.[myUid] || 0;
-        unreadRef.current = unread;
-        hasUnreadMentionsRef.current = (data?.unreadMentionCounts?.[myUid] ?? 0) > 0;
-        if (visibleRef.current && (unread > 0 || hasUnreadMentionsRef.current)) clearUnread();
       },
       (error) => {
         console.error("Group listener failed:", error);
       }
     );
     return () => unsub();
-  }, [groupId, myUid, clearUnread]);
-
-  useEffect(() => {
-    if (isWindowVisible && (unreadRef.current > 0 || hasUnreadMentionsRef.current)) clearUnread();
-  }, [isWindowVisible, clearUnread]);
+  }, [groupId, myUid]);
 
   useEffect(() => {
     if (typingUsers.length === 0) return;

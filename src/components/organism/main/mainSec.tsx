@@ -77,6 +77,7 @@ import ChatStickerLayout from "../chat-window/ChatStickerLayout";
 import { useChannelStore } from "@/store/channel-store";
 import { useChatStore } from "@/store/chat-store";
 import { useGroupStore } from "@/store/group-store";
+import { useWindowVisibilityStore } from "@/store/window-visibility-store";
 import { useCallStore } from "@/store/call-store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCallListener } from "@/hooks/useCallListener";
@@ -99,6 +100,27 @@ export default function MainSection() {
   useCallListener(firebaseUser?.uid);
 
   const { width: sidebarWidth, isDragging, onHandleMouseDown } = useResizableSidebar();
+
+  useLayoutEffect(() => {
+    let electronVisible = true;
+    const syncVisibility = () => {
+      useWindowVisibilityStore.getState().setVisible(electronVisible && !document.hidden && document.hasFocus());
+    };
+    const unsubscribe = window.electronAPI?.onWindowVisibilityChange?.((visible) => {
+      electronVisible = visible;
+      syncVisibility();
+    });
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("focus", syncVisibility);
+    window.addEventListener("blur", syncVisibility);
+    syncVisibility();
+    return () => {
+      unsubscribe?.();
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("focus", syncVisibility);
+      window.removeEventListener("blur", syncVisibility);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     function handleHistoryChange(event: PopStateEvent) {

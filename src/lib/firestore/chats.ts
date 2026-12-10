@@ -2,7 +2,6 @@ import {
   collection,
   doc,
   setDoc,
-  addDoc,
   query,
   where,
   onSnapshot,
@@ -481,7 +480,7 @@ export async function markMessageRead(
   try {
     await updateDoc(ref, { readBy: arrayUnion(uid) });
   } catch (err: any) {
-    if (err?.code !== "not-found") console.warn("markMessageRead failed:", err);
+    if (err?.code !== "not-found") throw err;
   }
 }
 export async function toggleReaction(
@@ -705,9 +704,13 @@ export async function forwardMessageToChat(
   const [uid1, uid2] = targetChatId.split("_");
   const otherUid = uid1 === myUid ? uid2 : uid1;
 
-  if (targetChatId === getSavedChatId(myUid)) await ensureSavedChat(myUid);
+  const isSaved = targetChatId === getSavedChatId(myUid);
+  if (isSaved) await ensureSavedChat(myUid);
 
-  await addDoc(collection(db, "chats", targetChatId, "messages"), {
+  const chatRef = doc(db, "chats", targetChatId);
+  const messageRef = doc(collection(chatRef, "messages"));
+  const batch = writeBatch(db);
+  batch.set(messageRef, {
     senderId: myUid,
     text: original.text || "",
     imageUrl: original.imageUrl || null,
@@ -732,11 +735,12 @@ export async function forwardMessageToChat(
     lastMessageTime: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-  if (otherUid !== myUid) {
+  if (!isSaved && otherUid && otherUid !== myUid) {
     chatUpdate[`unreadCount.${otherUid}`] = increment(1);
   }
 
-  await updateDoc(doc(db, "chats", targetChatId), chatUpdate);
+  batch.update(chatRef, chatUpdate);
+  await batch.commit();
 }
 
 export async function sendVoiceMessage(
@@ -747,9 +751,15 @@ export async function sendVoiceMessage(
   duration: number,
   waveform: number[]
 ) {
-  if (chatId === getSavedChatId(senderId)) await ensureSavedChat(senderId);
+  const isSaved = chatId === getSavedChatId(senderId);
+  if (isSaved) await ensureSavedChat(senderId);
+  const [uid1, uid2] = chatId.split("_");
+  const otherUid = uid1 === senderId ? uid2 : uid1;
 
-  await addDoc(collection(db, "chats", chatId, "messages"), {
+  const chatRef = doc(db, "chats", chatId);
+  const messageRef = doc(collection(chatRef, "messages"));
+  const batch = writeBatch(db);
+  batch.set(messageRef, {
     senderId,
     text: "",
     voiceUrl,
@@ -768,9 +778,11 @@ export async function sendVoiceMessage(
     reactions: {},
   });
 
-  await updateDoc(doc(db, "chats", chatId), {
+  batch.update(chatRef, {
     lastMessage: "Voice message",
     lastMessageTime: serverTimestamp(),
     updatedAt: serverTimestamp(),
+    ...(!isSaved && otherUid && otherUid !== senderId ? { [`unreadCount.${otherUid}`]: increment(1) } : {}),
   });
+  await batch.commit();
 }

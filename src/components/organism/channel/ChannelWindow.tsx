@@ -27,7 +27,6 @@ import {
   addPinnedPost,
   removePinnedPost,
   markPostViewed,
-  markChannelAsRead,
   forwardMessageToChannel,
 } from "@/lib/firestore/channels";
 import { createChannelPoll } from "@/lib/firestore/channelPolls";
@@ -49,6 +48,7 @@ import {
 import { useChannelStore } from "@/store/channel-store";
 import { useThemeStore } from "@/store/theme-store";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
+import { useConversationUnread } from "@/hooks/useConversationUnread";
 import { isCustomEmojiUrl, CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { votePoll } from "@/lib/polls";
 import { disintegrate } from "@/lib/disintegrate";
@@ -558,7 +558,6 @@ export default function ChannelWindow({
   const postsRef = useRef<ChannelPost[]>(EMPTY_POSTS);
   const olderPostIdsRef = useRef<Set<string>>(new Set());
   const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
-  const lastMarkedPostIdRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     postsRef.current = posts;
@@ -593,7 +592,6 @@ export default function ChannelWindow({
     isLoadingOlderRef.current = false;
     olderPostIdsRef.current = new Set();
     preserveScrollRef.current = null;
-    lastMarkedPostIdRef.current = null;
     store.clear();
   }, [channelId, store]);
 
@@ -822,13 +820,11 @@ export default function ChannelWindow({
     };
   }, [channelId, myUid]);
 
-  useEffect(() => {
-    const newestPostId = posts[posts.length - 1]?.id;
-    if (!channelId || !myUid || !isWindowVisible || postsChannelId !== channelId || !newestPostId) return;
-    if (lastMarkedPostIdRef.current === newestPostId) return;
-    lastMarkedPostIdRef.current = newestPostId;
-    markChannelAsRead(channelId, myUid).catch(() => { });
-  }, [channelId, myUid, isWindowVisible, posts, postsChannelId]);
+  useConversationUnread(
+    "channel", channelId, myUid, isWindowVisible,
+    postsChannelId === channelId ? posts.at(-1) : null,
+    channel?.id === channelId ? channel.unreadCounts?.[myUid] ?? 0 : 0,
+  );
 
   useEffect(() => {
     if (!pickerOpenId && !reactionPickerOpenId) return;

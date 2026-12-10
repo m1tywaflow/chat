@@ -1860,7 +1860,6 @@ import {
   createOrGetChat,
   sendVoiceMessage,
   markMessageRead,
-  markChatAsRead,
   toggleReaction,
   editMessage,
   deleteMessage,
@@ -1900,6 +1899,7 @@ import {
 } from "lucide-react";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
+import { canMarkConversationRead, useConversationUnread } from "@/hooks/useConversationUnread";
 import { useThemeStore } from "@/store/theme-store";
 import { createCall, endCall, fetchLiveKitToken } from "@/lib/calls";
 import { useCallStore } from "@/store/call-store";
@@ -2597,11 +2597,13 @@ const ChatHeader = memo(function ChatHeader({
 
 export default function ChatWindow() {
   const chatId = useChatStore((s) => s.activeChatId);
+  const chatSummary = useChatStore((s) => chatId ? s.chats.find((chat) => chat.id === chatId) : undefined);
   const isLightTheme = useThemeStore((state) => state.mode === "light");
   const markOpened = useChatStore((s) => s.markOpened);
   const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible);
 
   const [messages, setMessages] = useState<any[]>([]);
+  const [messageScope, setMessageScope] = useState<string | null>(null);
   const [pendingMessages, setPendingMessages] = useState<any[]>(EMPTY_LIST);
   const [myUid, setMyUid] = useState<string | null>(null);
   const [isTyping, setIsTyping] = useState(false);
@@ -2660,9 +2662,6 @@ export default function ChatWindow() {
   const olderMessageIdsRef = useRef<Set<string>>(new Set());
   const readReceiptIdsRef = useRef<Set<string>>(new Set());
   const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
-  const visibleRef = useRef(isWindowVisible);
-  const unreadRef = useRef(0);
-  const hasUnreadMentionsRef = useRef(false);
   const callBusyRef = useRef(false);
   const scrollLockedRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
@@ -2677,10 +2676,6 @@ export default function ChatWindow() {
   useLayoutEffect(() => {
     activeChatIdRef.current = chatId;
   }, [chatId]);
-
-  useLayoutEffect(() => {
-    visibleRef.current = isWindowVisible;
-  }, [isWindowVisible]);
 
   useLayoutEffect(() => {
     messagesRef.current = messages;
@@ -2699,14 +2694,6 @@ export default function ChatWindow() {
     setPendingMessages(next);
   }, []);
 
-  const clearUnread = useCallback(() => {
-    if (!chatId || !myUid) return;
-    const hasUnreadMentions = hasUnreadMentionsRef.current;
-    unreadRef.current = 0;
-    hasUnreadMentionsRef.current = false;
-    markChatAsRead(chatId, myUid, hasUnreadMentions).catch(() => { });
-  }, [chatId, myUid]);
-
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setMyUid(u?.uid || null));
   }, []);
@@ -2723,6 +2710,7 @@ export default function ChatWindow() {
     pendingRef.current.forEach(revokeBlob);
     commitPending(EMPTY_LIST);
     setMessages([]);
+    setMessageScope(null);
     setProfileOpen(false);
     setProfileUserId(null);
     setSharedProfile(null);
@@ -2749,8 +2737,6 @@ export default function ChatWindow() {
     olderMessageIdsRef.current = new Set();
     readReceiptIdsRef.current = new Set();
     preserveScrollRef.current = null;
-    unreadRef.current = 0;
-    hasUnreadMentionsRef.current = false;
   }, [chatId, store, commitPending]);
 
   useEffect(() => {
@@ -2758,7 +2744,7 @@ export default function ChatWindow() {
     const unsub = subscribeToMessages(
       chatId,
       (msgs, hasMore) => {
-        if (activeChatIdRef.current !== chatId) return;
+        if (activeChatIdRef.current !== chatId || auth.currentUser?.uid !== myUid) return;
         setHasMoreMessages(hasMore);
 
         const isFirstLoadForThisChat = unreadComputedForChat.current !== chatId;
@@ -2809,6 +2795,7 @@ export default function ChatWindow() {
           );
           return older.length ? [...older, ...msgs] : msgs;
         });
+        setMessageScope(`${chatId}:${myUid}`);
 
         if (pendingRef.current.length) {
           const { matched, rest } = splitPending(pendingRef.current, msgs);
@@ -2828,23 +2815,33 @@ export default function ChatWindow() {
     return () => unsub();
   }, [chatId, myUid, commitPending]);
 
+  const messagesAreCurrent = messageScope !== null && messageScope === `${chatId}:${myUid}`;
+  useConversationUnread(
+    "chat", chatId, myUid, isWindowVisible,
+    messagesAreCurrent ? messages.at(-1) : null,
+    chatSummary?.unreadCount ?? 0, chatSummary?.unreadMentionCount ?? 0,
+  );
+
   useEffect(() => {
-    if (!chatId || !myUid || !isWindowVisible) return;
+    if (!chatId || !myUid || !isWindowVisible || !messagesAreCurrent ||
+        !canMarkConversationRead("chat", chatId, myUid)) return;
+    const receipts = readReceiptIdsRef.current;
     for (const m of messages) {
       if (
         m.senderId === myUid ||
-        readReceiptIdsRef.current.has(m.id) ||
+        receipts.has(m.id) ||
         (m.readBy || []).includes(myUid)
       ) {
         continue;
       }
       const id = m.id as string;
-      readReceiptIdsRef.current.add(id);
-      markMessageRead(chatId, id, myUid).catch(() => {
-        readReceiptIdsRef.current.delete(id);
+      receipts.add(id);
+      markMessageRead(chatId, id, myUid).catch((error) => {
+        receipts.delete(id);
+        if (canMarkConversationRead("chat", chatId, myUid)) console.warn("Couldn’t mark message as read:", error);
       });
     }
-  }, [messages, chatId, myUid, isWindowVisible]);
+  }, [messages, chatId, myUid, isWindowVisible, messagesAreCurrent]);
 
   useEffect(() => {
     if (!chatId || !myUid) return;
@@ -2865,45 +2862,14 @@ export default function ChatWindow() {
       setWallpaper((prev: any) =>
         (prev?.url ?? null) === (wp?.url ?? null) ? prev : wp
       );
-
-      const unread = data?.unreadCount?.[myUid] || 0;
-      unreadRef.current = unread;
-      hasUnreadMentionsRef.current = (data?.unreadMentionCounts?.[myUid] ?? 0) > 0;
-      if (visibleRef.current && (unread > 0 || hasUnreadMentionsRef.current)) clearUnread();
     });
     return () => unsub();
-  }, [chatId, myUid, clearUnread]);
-
-  useEffect(() => {
-    if (isWindowVisible && (unreadRef.current > 0 || hasUnreadMentionsRef.current)) clearUnread();
-  }, [isWindowVisible, clearUnread]);
+  }, [chatId, myUid]);
 
   useEffect(() => {
     if (!chatId || !myUid) return;
     markOpened(chatId);
   }, [chatId, myUid, markOpened]);
-
-  useEffect(() => {
-    const setVisibility = (visible: boolean) => {
-      useWindowVisibilityStore.getState().setVisible(visible);
-    };
-
-    const onDocumentVisibilityChange = () => setVisibility(!document.hidden);
-    document.addEventListener("visibilitychange", onDocumentVisibilityChange);
-    onDocumentVisibilityChange();
-
-    const unsubscribe = window.electronAPI?.onWindowVisibilityChange(setVisibility);
-    if (typeof unsubscribe === "function") {
-      return () => {
-        document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
-        unsubscribe();
-      };
-    }
-
-    return () => {
-      document.removeEventListener("visibilitychange", onDocumentVisibilityChange);
-    };
-  }, []);
 
   const handleScroll = useCallback(() => {
     const el = chatScrollRef.current;
