@@ -59,6 +59,22 @@ rulesTest("profile links stay public while drafts belong to one user", async () 
   await denied(updateDoc(doc(member, "users", ownerId), { online: false }));
 });
 
+rulesTest("presence writes belong to the profile owner and use a server timestamp", async () => {
+  const uid = `presence-${runId}`;
+  const ownerClient = client(uid);
+  const profile = doc(ownerClient, "users", uid);
+  await denied(setDoc(profile, { online: true }));
+  await setDoc(profile, { username: "test_presence" });
+  await denied(updateDoc(profile, { online: "true", lastSeen: serverTimestamp() }));
+  await denied(updateDoc(profile, { online: true, lastSeen: new Date() }));
+  await denied(updateDoc(doc(member, "users", uid), { online: true, lastSeen: serverTimestamp() }));
+  await updateDoc(profile, { online: true, lastSeen: serverTimestamp() });
+  await updateDoc(profile, { bio: "Presence stays intact during profile edits." });
+  const snapshot = await getDocFromServer(doc(guest, "users", uid));
+  assert.equal(snapshot.data().online, true);
+  assert.ok(snapshot.data().lastSeen.toMillis() > 0);
+});
+
 rulesTest("personal chat members can read and react, while edits stay with the author", async () => {
   const chatId = [ownerId, memberId].sort().join("_");
   const ownerChat = doc(owner, "chats", chatId);

@@ -11,6 +11,8 @@ import {
     useState,
 } from "react";
 import { Paperclip, Send, Smile, X } from "lucide-react";
+import { collection, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import EmojiPanel from "../chat-window/EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import {
@@ -30,11 +32,12 @@ const LOCAL_DEBOUNCE_MS = 250;
 const REMOTE_DEBOUNCE_MS = 1200;
 const NO_MENTION_CANDIDATES: MentionCandidate[] = [];
 
-function useGroupMentionCandidates(members: string[], myUid: string | null) {
+function useGroupMentionCandidates(members: string[], myUid: string | null, enabled: boolean) {
     const memberKey = JSON.stringify(members.filter((uid) => uid !== myUid).sort());
     const [result, setResult] = useState<{ memberKey: string; candidates: MentionCandidate[] } | null>(null);
 
     useEffect(() => {
+        if (!enabled || result?.memberKey === memberKey) return;
         const ids = JSON.parse(memberKey) as string[];
         if (!ids.length) return;
         let cancelled = false;
@@ -47,11 +50,11 @@ function useGroupMentionCandidates(members: string[], myUid: string | null) {
             setResult({ memberKey, candidates });
         });
         return () => { cancelled = true; };
-    }, [memberKey]);
+    }, [enabled, memberKey, result?.memberKey]);
 
     return {
         candidates: result?.memberKey === memberKey ? result.candidates : NO_MENTION_CANDIDATES,
-        loading: memberKey !== "[]" && result?.memberKey !== memberKey,
+        loading: enabled && memberKey !== "[]" && result?.memberKey !== memberKey,
     };
 }
 
@@ -337,7 +340,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             };
         }, [stopTyping]);
 
-        const groupMentionCandidates = useGroupMentionCandidates(groupMembers, myUid);
+        const groupMentionCandidates = useGroupMentionCandidates(groupMembers, myUid, text.includes("@"));
         const mentions = useMentionPicker({
             inputRef,
             text,
@@ -428,11 +431,11 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
         }
 
         async function send(stickerToken?: string) {
-            const messageText = stickerToken ?? text.trim();
-            const fileToUpload = stickerToken ? null : imageFile;
-            const localPreviewUrl = stickerToken ? null : imagePreview;
-            const localSize = stickerToken ? null : imageSize;
-            const wasVideo = !stickerToken && isFileVideo;
+            const messageText = stickerToken ?? textRef.current.trim();
+            const fileToUpload = !stickerToken && previewUrlRef.current === imagePreview ? imageFile : null;
+            const localPreviewUrl = fileToUpload ? imagePreview : null;
+            const localSize = fileToUpload ? imageSize : null;
+            const wasVideo = Boolean(fileToUpload) && isFileVideo;
             const hasText = !!messageText;
             const hasImage = !!fileToUpload;
             if (!hasText && !hasImage) return;
@@ -441,9 +444,9 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             const currentReply = replyMessage;
             const senderName = myUsername || "Unknown";
 
-            const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const messageId = doc(collection(db, "groups", groupId, "messages")).id;
             const optimisticMsg = {
-                id: tempId,
+                id: messageId,
                 senderId: myUid,
                 senderName,
                 text: messageText,
@@ -504,13 +507,18 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                     currentReply,
                     imageUrl,
                     imageWidth,
-                    imageHeight
+                    imageHeight,
+                    messageId
                 );
             } catch (err) {
                 console.error("Send failed:", err);
-                setPendingMessages((prev) => prev.filter((p) => p.id !== tempId));
+                setPendingMessages((prev) => prev.filter((p) => p.id !== messageId));
                 if (localPreviewUrl?.startsWith("blob:")) URL.revokeObjectURL(localPreviewUrl);
                 if (!textRef.current && messageText) updateText(messageText);
+                if (fileToUpload && !previewUrlRef.current && textRef.current === messageText &&
+                    inputRef.current?.isConnected) {
+                    setFileForPreview(fileToUpload);
+                }
             } finally {
                 if (fileToUpload) setUploading(false);
             }

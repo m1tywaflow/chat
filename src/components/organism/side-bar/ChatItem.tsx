@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { Chat } from "@/types/chat";
 import { useChatStore } from "@/store/chat-store";
 import { formatTime } from "@/lib/format-time";
-import { isOnline } from "@/lib/formatLastSeen";
+import { useOnlineStatus } from "@/hooks/usePresenceStatus";
 import { ArrowDownLeft, ArrowUpRight, Bookmark, Pin } from "lucide-react";
 import {
   useThemeStore,
@@ -141,7 +141,7 @@ function ChatItem({ chat, pinned }: Props) {
   );
 
   const isSaved = !!chat.isSaved;
-  const online = !isSaved && isOnline(chat.participant);
+  const online = useOnlineStatus(isSaved ? null : chat.participant);
   const myUid = auth.currentUser?.uid;
   const typingMap = (chat as any).typing as Record<string, boolean> | undefined;
 

@@ -175,18 +175,29 @@ export default function MainSection() {
             <GroupWindow />
           </div>
         ) : activeChannelId && firebaseUser ? (
-          <div className="flex-1 min-w-0 overflow-hidden">
-            <ChatStickerLayout>
-              {activeCommentsPostId ? (
-                <PostCommentsView
+          <div className="relative flex-1 min-w-0 overflow-hidden">
+            <div className={activeCommentsPostId ? "h-full invisible" : "h-full"} inert={!!activeCommentsPostId}>
+              <ChatStickerLayout>
+                <ChannelWindow
+                  key={activeChannelId}
                   channelId={activeChannelId}
-                  postId={activeCommentsPostId}
                   myUid={firebaseUser.uid}
+                  isFeedVisible={!activeCommentsPostId}
                 />
-              ) : (
-                <ChannelWindow channelId={activeChannelId} myUid={firebaseUser.uid} />
-              )}
-            </ChatStickerLayout>
+              </ChatStickerLayout>
+            </div>
+            {activeCommentsPostId && (
+              <div className="absolute inset-0">
+                <ChatStickerLayout>
+                  <PostCommentsView
+                    key={`${activeChannelId}:${activeCommentsPostId}`}
+                    channelId={activeChannelId}
+                    postId={activeCommentsPostId}
+                    myUid={firebaseUser.uid}
+                  />
+                </ChatStickerLayout>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex-1 min-w-0 overflow-hidden">

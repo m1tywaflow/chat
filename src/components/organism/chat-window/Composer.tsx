@@ -552,6 +552,7 @@ export interface ComposerHandle {
     attachFile: (file: File) => void;
     focus: () => void;
     restoreText: (text: string) => void;
+    restoreFile: (file: File) => void;
 }
 
 export interface SendPayload {
@@ -806,6 +807,9 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                 if (textRef.current) return;
                 updateText(t);
             },
+            restoreFile: (failedFile) => {
+                if (!previewUrlRef.current) setFileForPreview(failedFile);
+            },
         }),
         [setFileForPreview, updateText]
     );
@@ -902,14 +906,15 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
 
     function submit() {
         const value = textRef.current.trim();
-        if (!value && !file) return;
+        const attachment = previewUrlRef.current === preview ? file : null;
+        if (!value && !attachment) return;
+        previewUrlRef.current = null;
         onSend({
             text: value,
-            file,
-            previewUrl: preview,
+            file: attachment,
+            previewUrl: attachment ? preview : null,
             isVideo: isFileVideo,
         });
-        previewUrlRef.current = null;
         setFile(null);
         setPreview(null);
         setIsFileVideo(false);

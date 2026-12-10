@@ -56,6 +56,10 @@ import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { doc } from "firebase/firestore";
+import {
+  captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
+  restoreTimelineAnchor, type TimelineAnchor,
+} from "@/lib/conversationTimeline";
 import { db } from "@/lib/firebase";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
@@ -105,45 +109,6 @@ interface MenuPos {
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max));
-}
-
-function isEqual(a: unknown, b: unknown, depth = 0): boolean {
-  if (Object.is(a, b)) return true;
-  if (
-    typeof a !== "object" ||
-    typeof b !== "object" ||
-    a === null ||
-    b === null
-  ) {
-    return false;
-  }
-  if (depth > 8) return false;
-  if (a instanceof Date || b instanceof Date) {
-    return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
-  }
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ra = a as Record<string, unknown>;
-  const rb = b as Record<string, unknown>;
-  const keys = Object.keys(ra);
-  if (keys.length !== Object.keys(rb).length) return false;
-  for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(rb, key)) return false;
-    if (!isEqual(ra[key], rb[key], depth + 1)) return false;
-  }
-  return true;
-}
-
-function reusePosts(prev: ChannelPost[], next: ChannelPost[]): ChannelPost[] {
-  if (!prev.length) return next;
-  const byId = new Map(prev.map((p) => [p.id, p] as const));
-  let changed = prev.length !== next.length;
-  const merged = next.map((p, i) => {
-    const old = byId.get(p.id);
-    const stable = old && isEqual(old, p) ? old : p;
-    if (stable !== prev[i]) changed = true;
-    return stable;
-  });
-  return changed ? merged : prev;
 }
 
 function buildPinPreview(post: ChannelPost): string {
@@ -489,12 +454,14 @@ const PostRows = memo(function PostRows({
 export default function ChannelWindow({
   channelId,
   myUid,
+  isFeedVisible = true,
 }: {
   channelId: string;
   myUid: string;
+  isFeedVisible?: boolean;
 }) {
   const openPostComments = useChannelStore((s) => s.openPostComments);
-  const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible);
+  const isWindowVisible = useWindowVisibilityStore((s) => s.isVisible) && isFeedVisible;
   const isLightTheme = useThemeStore((s) => s.mode === "light");
   const channelHeaderStyle = {
     background: isLightTheme
@@ -553,11 +520,11 @@ export default function ChannelWindow({
   const channelIdRef = useRef(channelId);
   const myUidRef = useRef(myUid);
   const visibleRef = useRef(isWindowVisible);
-  const isLoadingOlderRef = useRef(false);
+  const olderRequestRef = useRef<symbol | null>(null);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
   const postsRef = useRef<ChannelPost[]>(EMPTY_POSTS);
-  const olderPostIdsRef = useRef<Set<string>>(new Set());
-  const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
+  const reachedStartRef = useRef(false);
+  const preserveScrollRef = useRef<TimelineAnchor | null>(null);
 
   useLayoutEffect(() => {
     postsRef.current = posts;
@@ -589,8 +556,8 @@ export default function ChannelWindow({
     setBulkDeleteIds(null);
     setHasMorePosts(false);
     setIsLoadingOlderPosts(false);
-    isLoadingOlderRef.current = false;
-    olderPostIdsRef.current = new Set();
+    olderRequestRef.current = null;
+    reachedStartRef.current = false;
     preserveScrollRef.current = null;
     store.clear();
   }, [channelId, store]);
@@ -600,21 +567,22 @@ export default function ChannelWindow({
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < NEAR_BOTTOM_THRESHOLD;
+    if (isNearBottomRef.current === nearBottom) return;
     isNearBottomRef.current = nearBottom;
-    setShowScrollButton((prev) => (prev === !nearBottom ? prev : !nearBottom));
+    setShowScrollButton(!nearBottom);
   }, []);
 
   useLayoutEffect(() => {
     const intent = scrollIntentRef.current;
     const el = scrollContainerRef.current;
-    if (!intent || !el) return;
+    if (!intent || !el || !isFeedVisible) return;
     if (intent === "initial" || intent === "force" || isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
       isNearBottomRef.current = true;
       setShowScrollButton(false);
     }
     scrollIntentRef.current = null;
-  }, [channelId, posts]);
+  }, [channelId, posts, isFeedVisible]);
 
   useEffect(() => {
     viewedIdsRef.current = new Set();
@@ -701,7 +669,7 @@ export default function ChannelWindow({
   useEffect(() => {
     const unsub = subscribeToChannelPosts(channelId, (p, hasMore) => {
       if (channelIdRef.current !== channelId) return;
-      setHasMorePosts(hasMore);
+      setHasMorePosts(hasMore && !reachedStartRef.current);
 
       const prevIds = knownPostIdsRef.current;
       const nextIds = new Set(p.map((post) => post.id));
@@ -726,53 +694,45 @@ export default function ChannelWindow({
       }
 
       const latestPosts = p.slice().reverse();
-      setPosts((prev) => {
-        const olderPosts = prev.filter(
-          (post) => olderPostIdsRef.current.has(post.id) && !nextIds.has(post.id)
-        );
-        return reusePosts(prev, olderPosts.length ? [...olderPosts, ...latestPosts] : latestPosts);
-      });
+      setPosts((previous) => mergeLiveTimeline(
+        isInitialSnapshot ? EMPTY_POSTS : previous, latestPosts, prevIds, hasMore
+      ));
       setPostsChannelId(channelId);
     });
     return () => unsub();
   }, [channelId]);
 
   const loadOlderPosts = useCallback(async () => {
-    if (!channelId || isLoadingOlderRef.current || !hasMorePosts) return;
+    if (!channelId || olderRequestRef.current || !hasMorePosts || !isFeedVisible) return;
     const oldestPost = postsRef.current[0];
     if (!oldestPost) return;
 
-    isLoadingOlderRef.current = true;
+    const request = Symbol();
+    olderRequestRef.current = request;
     setIsLoadingOlderPosts(true);
-    const container = scrollContainerRef.current;
-    preserveScrollRef.current = container
-      ? { height: container.scrollHeight, top: container.scrollTop }
-      : null;
 
     try {
       const { posts: older, hasMore } = await loadOlderChannelPosts(channelId, oldestPost);
-      if (channelIdRef.current !== channelId) return;
+      if (olderRequestRef.current !== request || channelIdRef.current !== channelId) return;
+      if (!hasMore) reachedStartRef.current = true;
       setHasMorePosts(hasMore);
       if (older.length) {
-        setPosts((prev) => {
-          const knownIds = new Set(prev.map((post) => post.id));
-          const uniqueOlder = older.filter((post) => !knownIds.has(post.id));
-          uniqueOlder.forEach((post) => olderPostIdsRef.current.add(post.id));
-          return uniqueOlder.length ? [...uniqueOlder, ...prev] : prev;
-        });
-      } else {
-        preserveScrollRef.current = null;
+        const anchorPost = postsRef.current[0];
+        preserveScrollRef.current = captureTimelineAnchor(
+          scrollContainerRef.current,
+          anchorPost ? document.getElementById(`channel-post-${anchorPost.id}`) : null
+        );
+        setPosts((previous) => prependTimelinePage(previous, older));
       }
     } catch (error) {
-      preserveScrollRef.current = null;
       console.error("Load older channel posts failed:", error);
     } finally {
-      if (channelIdRef.current === channelId) {
-        isLoadingOlderRef.current = false;
+      if (olderRequestRef.current === request) {
+        olderRequestRef.current = null;
         setIsLoadingOlderPosts(false);
       }
     }
-  }, [channelId, hasMorePosts]);
+  }, [channelId, hasMorePosts, isFeedVisible]);
 
   useLayoutEffect(() => {
     loadOlderRef.current = loadOlderPosts;
@@ -781,7 +741,7 @@ export default function ChannelWindow({
   useEffect(() => {
     const root = scrollContainerRef.current;
     const target = topSentinelRef.current;
-    if (!root || !target || !hasMorePosts) return;
+    if (!root || !target || !hasMorePosts || !isFeedVisible) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) void loadOlderRef.current();
@@ -790,15 +750,12 @@ export default function ChannelWindow({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [channelId, hasMorePosts, posts.length]);
+  }, [channelId, hasMorePosts, posts.length, isFeedVisible]);
 
   useLayoutEffect(() => {
-    const container = scrollContainerRef.current;
-    const preserved = preserveScrollRef.current;
-    if (!container || !preserved) return;
-    container.scrollTop = container.scrollHeight - preserved.height + preserved.top;
+    restoreTimelineAnchor(scrollContainerRef.current, preserveScrollRef.current);
     preserveScrollRef.current = null;
-  }, [posts]);
+  }, [posts, isLoadingOlderPosts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -933,8 +890,8 @@ export default function ChannelWindow({
 
   const handleMediaLoad = useCallback(() => {
     const el = scrollContainerRef.current;
-    if (el && isNearBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, []);
+    if (isFeedVisible && el && isNearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [isFeedVisible]);
 
   const handlePost = useCallback(
     async (text: string, file: File | null) => {
@@ -1052,6 +1009,9 @@ export default function ChannelWindow({
         await disintegrate(el).catch((err) => console.error("Delete animation failed:", err));
       }
       await deleteChannelPost(channelId, id);
+      if (channelIdRef.current === channelId) {
+        setPosts((previous) => previous.filter((post) => post.id !== id));
+      }
     } catch (err) {
       console.error("Delete failed:", err);
       if (el) el.style.visibility = "";
@@ -1101,6 +1061,10 @@ export default function ChannelWindow({
 
     try {
       await deleteChannelPosts(channelId, ids);
+      if (channelIdRef.current === channelId) {
+        const deletedIds = new Set(ids);
+        setPosts((previous) => previous.filter((post) => !deletedIds.has(post.id)));
+      }
     } catch (err) {
       console.error("Bulk delete failed:", err);
       items.forEach((item) => {
@@ -1184,7 +1148,7 @@ export default function ChannelWindow({
   } = useMessageSearch({
     messages: searchablePosts,
     hasMore: hasMorePosts,
-    isLoadingOlderRef,
+    isLoadingOlderRef: olderRequestRef,
     loadOlderRef,
     scrollToMessage: scrollToPost,
     idPrefix: "channel-post-",

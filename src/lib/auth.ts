@@ -136,43 +136,10 @@ export async function registerUser(username: string, password: string) {
 export async function loginUser(username: string, password: string) {
   const email = usernameToEmail(username.trim());
   const cred = await signInWithEmailAndPassword(auth, email, password);
-
-  await setDoc(
-    doc(db, "users", cred.user.uid),
-    {
-      online: true,
-      lastSeen: serverTimestamp(),
-    },
-    { merge: true }
-  );
-
   return cred.user;
 }
 
 export async function logoutUser() {
-  const uid = auth.currentUser?.uid;
-  if (uid) {
-    const presenceUpdate = setDoc(
-      doc(db, "users", uid),
-      {
-        online: false,
-        lastSeen: serverTimestamp(),
-      },
-      { merge: true }
-    ).catch((error: unknown) => {
-      if (auth.currentUser?.uid === uid) console.warn("Sign-out presence update failed:", error);
-    });
-
-    // Firestore can leave a write pending offline. Give it a chance to sync.
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      presenceUpdate,
-      new Promise<void>((resolve) => {
-        timeout = setTimeout(resolve, 1000);
-      }),
-    ]);
-    clearTimeout(timeout);
-  }
   await firebaseSignOut(auth);
 }
 

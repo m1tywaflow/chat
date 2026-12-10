@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useGroupStore } from "@/store/group-store";
 import {
-  getUserProfiles,
   setGroupAdmin,
   kickMember,
   addMembersToGroup,
@@ -17,6 +16,8 @@ import {
   type GroupMediaItem,
 } from "@/lib/firestore/groups";
 import { isOnline, formatLastSeen } from "@/lib/formatLastSeen";
+import { usePresenceTime } from "@/hooks/usePresenceStatus";
+import { useUsers } from "@/hooks/useUser";
 import {
   X,
   Users,
@@ -50,7 +51,7 @@ interface MemberRow {
   username: string;
   avatar?: string;
   online: boolean;
-  lastSeen: any;
+  statusLabel: string;
   role: "owner" | "admin" | "member";
 }
 
@@ -163,8 +164,6 @@ const MENU_WIDTH = 170;
 export default function GroupModal({ groupId, myUid, onClose }: Props) {
   const group = useGroupStore((s) => s.groups.find((g) => g.id === groupId));
 
-  const [profiles, setProfiles] = useState<Record<string, any>>({});
-  const [loadingProfiles, setLoadingProfiles] = useState(true);
 
   const [zoomUrl, setZoomUrl] = useState<string | null>(null);
   const [kickTarget, setKickTarget] = useState<MemberRow | null>(null);
@@ -199,28 +198,10 @@ export default function GroupModal({ groupId, myUid, onClose }: Props) {
     [group?.members]
   );
 
-  useEffect(() => {
-    if (!group) return;
-
-    let cancelled = false;
-
-    setLoadingProfiles(true);
-
-    getUserProfiles(group.members)
-      .then((res) => {
-        if (!cancelled) setProfiles(res);
-      })
-      .catch(() => {
-        if (!cancelled) setProfiles({});
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingProfiles(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [memberIdsKey]);
+  const memberIds = useMemo(() => memberIdsKey ? memberIdsKey.split(",") : [], [memberIdsKey]);
+  const profiles = useUsers(memberIds);
+  const loadingProfiles = profiles.some((profile) => profile === undefined);
+  const presenceTime = usePresenceTime();
 
   useEffect(() => {
     if (showMedia) return;
@@ -337,8 +318,9 @@ export default function GroupModal({ groupId, myUid, onClose }: Props) {
   const canManage = isOwner || isAdmin;
   const isMember = !!myUid && group.members.includes(myUid);
 
-  const rows: MemberRow[] = group.members.map((uid) => {
-    const p = profiles[uid] || {};
+  const rows: MemberRow[] = memberIds.map((uid, index) => {
+    const profile = profiles[index];
+    const online = isOnline(profile, presenceTime);
 
     const role: MemberRow["role"] =
       uid === group.ownerId
@@ -349,10 +331,10 @@ export default function GroupModal({ groupId, myUid, onClose }: Props) {
 
     return {
       uid,
-      username: p.username || "…",
-      avatar: p.avatar,
-      online: isOnline(p),
-      lastSeen: p.lastSeen,
+      username: profile?.username || (profile === null ? "Unknown" : "…"),
+      avatar: profile?.avatar,
+      online,
+      statusLabel: online ? "Online" : formatLastSeen(profile?.lastSeen, presenceTime),
       role,
     };
   });
@@ -636,7 +618,7 @@ export default function GroupModal({ groupId, myUid, onClose }: Props) {
             className={`text-[11.5px] truncate block ${row.online ? "text-emerald-400/80" : "text-zinc-500"
               }`}
           >
-            {row.online ? "online" : formatLastSeen(row.lastSeen)}
+            {row.statusLabel}
           </span>
         </div>
 

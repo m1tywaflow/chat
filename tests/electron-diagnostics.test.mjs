@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createDiagnostics } from "../electron/diagnostics.js";
+
+test("desktop diagnostics record renderer failures and a requested window sample", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "nexo-diagnostics-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const app = new EventEmitter();
+  app.getVersion = () => "0.1.5";
+  const contents = new EventEmitter();
+  contents.isDestroyed = () => false;
+  contents.executeJavaScript = async () => ({ hasSection: true });
+  const diagnostics = createDiagnostics(app, directory);
+  diagnostics.watch(contents);
+  contents.emit("console-message", { level: "info", message: "unrelated info" });
+  contents.emit("console-message", { level: "error", message: "TypeError: failed to render" });
+  contents.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", "https://example.test/", true);
+  contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
+  await diagnostics.sample(contents);
+  const log = readFileSync(diagnostics.logPath, "utf8");
+  assert.match(log, /TypeError: failed to render/);
+  assert.match(log, /ERR_NAME_NOT_RESOLVED/);
+  assert.match(log, /render-process-gone.*crashed/);
+  assert.match(log, /renderer-sample.*"hasSection":true/);
+  assert.doesNotMatch(log, /unrelated info/);
+});

@@ -27,6 +27,7 @@ import type { Group, GroupMessage } from "@/types/group";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { extractMentionUsernames } from "@/lib/mentions";
+import { createTimelineSnapshotReader } from "./timelineSnapshot";
 
 const groupsCol = collection(db, "groups");
 
@@ -158,13 +159,11 @@ export function subscribeToGroupMessages(
     limit(pageSize)
   );
 
+  const readSnapshot = createTimelineSnapshotReader<GroupMessage>();
   return onSnapshot(
     q,
     (snap) => {
-      const messages = [...snap.docs]
-        .reverse()
-        .map((d) => ({ id: d.id, ...d.data() } as GroupMessage));
-      callback(messages, snap.docs.length === pageSize);
+      callback(readSnapshot(snap).reverse(), snap.size === pageSize);
     },
     (error) => onError?.(error)
   );
@@ -269,12 +268,14 @@ export async function sendGroupMessage(
   replyTo?: ReplyRef | null,
   imageUrl?: string,
   imageWidth?: number,
-  imageHeight?: number
+  imageHeight?: number,
+  messageId?: string
 ): Promise<string> {
   assertActiveMember(members, senderId);
 
   const groupRef = doc(db, "groups", groupId);
-  const msgRef = doc(collection(db, "groups", groupId, "messages"));
+  const messages = collection(groupRef, "messages");
+  const msgRef = messageId ? doc(messages, messageId) : doc(messages);
   const mentionedIds = await findMentionedUserIds(text, senderId);
 
   function writeMessage(

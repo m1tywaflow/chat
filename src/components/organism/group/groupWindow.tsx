@@ -38,6 +38,10 @@ import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
+  captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
+  reconcilePendingMessages, restoreTimelineAnchor, type TimelineAnchor,
+} from "@/lib/conversationTimeline";
+import {
   X,
   CornerUpLeft,
   Forward,
@@ -230,43 +234,6 @@ function isTypingTarget(target: EventTarget | null) {
   return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable;
 }
 
-function msTime(m: any): number | null {
-  const c = m?.createdAt;
-  if (!c) return null;
-  if (typeof c.toMillis === "function") return c.toMillis();
-  if (c instanceof Date) return c.getTime();
-  if (typeof c.seconds === "number") return c.seconds * 1000;
-  return null;
-}
-
-function sameValue(a: any, b: any): boolean {
-  if (a === b) return true;
-  if (a == null || b == null) return false;
-  if (typeof a !== "object" || typeof b !== "object") return false;
-  if (typeof a.isEqual === "function") {
-    try {
-      return Boolean(a.isEqual(b));
-    } catch {
-      return false;
-    }
-  }
-  if (typeof a.toMillis === "function" && typeof b.toMillis === "function") {
-    return a.toMillis() === b.toMillis();
-  }
-  if (Array.isArray(a)) {
-    return (
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((v, i) => sameValue(v, b[i]))
-    );
-  }
-  if (Array.isArray(b)) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((k) => sameValue(a[k], b[k]));
-}
-
 function nextPaint() {
   return new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -286,18 +253,6 @@ function buildPinText(m: any): string {
 
 function isBlobUrl(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("blob:");
-}
-
-function matchesPendingMessage(pending: any, message: any) {
-  if (
-    pending.senderId !== message.senderId ||
-    (pending.text || "") !== (message.text || "")
-  ) {
-    return false;
-  }
-  return isBlobUrl(pending.imageUrl)
-    ? Boolean(message.imageUrl)
-    : (pending.imageUrl || null) === (message.imageUrl || null);
 }
 
 export default function GroupWindow() {
@@ -375,11 +330,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const dragCounter = useRef(0);
   const isLoadingOlderRef = useRef(false);
   const reachedStartRef = useRef(false);
-  const olderMessageIdsRef = useRef<Set<string>>(new Set());
   const readReceiptIdsRef = useRef<Set<string>>(new Set());
-  const preserveScrollRef = useRef<{ height: number; top: number } | null>(
-    null
-  );
+  const preserveScrollRef = useRef<TimelineAnchor | null>(null);
+  const messagesRef = useRef(messages);
   const pendingRef = useRef<any[]>([]);
   const hasMoreRef = useRef(false);
   const jumpingRef = useRef(false);
@@ -393,6 +346,16 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }, [myUid]);
 
   useLayoutEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useLayoutEffect(() => {
+    const pendingIds = new Set(pendingMessages.map((message) => message.id));
+    for (const message of pendingRef.current) {
+      if (!pendingIds.has(message.id) && isBlobUrl(message.imageUrl)) {
+        URL.revokeObjectURL(message.imageUrl);
+      }
+    }
     pendingRef.current = pendingMessages;
   }, [pendingMessages]);
 
@@ -437,9 +400,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     const unsub = subscribeToGroupMessages(groupId, (msgs, hasMore) => {
       const prevIds = confirmedMessageIdsRef.current;
       const nextIds = new Set<string>(msgs.map((m) => m.id));
-      const newMessages = msgs.filter(
-        (m) => !prevIds.has(m.id) && !olderMessageIdsRef.current.has(m.id)
-      );
+      const newMessages = msgs.filter((m) => !prevIds.has(m.id));
       const isInitialSnapshot = !receivedSnapshotRef.current;
       confirmedMessageIdsRef.current = nextIds;
       receivedSnapshotRef.current = true;
@@ -465,53 +426,11 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         }
       }
 
-      const liveStart = msgs.length ? msTime(msgs[0]) : null;
-
       setHasMoreMessages(reachedStartRef.current ? false : hasMore);
-      setMessages((previous) => {
-        const previousById = new Map<string, any>();
-        previous.forEach((message) => previousById.set(message.id, message));
-        const kept = previous.filter((message) => {
-          if (nextIds.has(message.id)) return false;
-          if (olderMessageIdsRef.current.has(message.id)) return true;
-          if (!hasMore || liveStart === null) return false;
-          const time = msTime(message);
-          if (time === null || time >= liveStart) return false;
-          olderMessageIdsRef.current.add(message.id);
-          return true;
-        });
-        const live = msgs.map((message) => {
-          const old = previousById.get(message.id);
-          return old && sameValue(old, message) ? old : message;
-        });
-        const merged = [...kept, ...live];
-        if (
-          merged.length === previous.length &&
-          merged.every((message, index) => message === previous[index])
-        ) {
-          return previous;
-        }
-        return merged;
-      });
+      setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
       setMessagesGroupId(groupId);
 
-      setPendingMessages((previous) => {
-        if (!previous.length || !newMessages.length) return previous;
-        const consumed = new Set<number>();
-        const next = previous.filter((pending) => {
-          const matchIndex = newMessages.findIndex(
-            (message, index) =>
-              !consumed.has(index) && matchesPendingMessage(pending, message)
-          );
-          if (matchIndex === -1) return true;
-          consumed.add(matchIndex);
-          if (isBlobUrl(pending.imageUrl)) {
-            URL.revokeObjectURL(pending.imageUrl);
-          }
-          return false;
-        });
-        return next.length === previous.length ? previous : next;
-      });
+      setPendingMessages((previous) => reconcilePendingMessages(previous, nextIds).rest);
     });
     return () => unsub();
   }, [groupId]);
@@ -608,58 +527,50 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     };
   }, [typingUsers, typingNames]);
 
-  function handleScroll() {
+  const handleScroll = useCallback(() => {
     const el = chatScrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < NEAR_BOTTOM_THRESHOLD;
+    if (isNearBottom.current === nearBottom) return;
     isNearBottom.current = nearBottom;
-    setShowScrollButton((prev) => (prev === !nearBottom ? prev : !nearBottom));
-  }
+    setShowScrollButton(!nearBottom);
+  }, []);
 
   const loadOlder = useCallback(async () => {
     if (!groupId || isLoadingOlderRef.current || !hasMoreMessages) return;
-    const oldest = messages[0];
+    const oldest = messagesRef.current[0];
     if (!oldest) return;
 
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
-    const el = chatScrollRef.current;
-    preserveScrollRef.current = el
-      ? { height: el.scrollHeight, top: el.scrollTop }
-      : null;
-
     try {
       const { messages: older, hasMore } = await loadOlderGroupMessages(
         groupId,
         oldest
       );
+      if (!chatScrollRef.current) return;
       if (!hasMore) reachedStartRef.current = true;
       setHasMoreMessages(hasMore);
       if (older.length) {
-        setMessages((previous) => {
-          const existingIds = new Set(previous.map((message) => message.id));
-          const deduped = older.filter((message) => !existingIds.has(message.id));
-          deduped.forEach((message) =>
-            olderMessageIdsRef.current.add(message.id)
-          );
-          return [...deduped, ...previous];
-        });
-      } else {
-        preserveScrollRef.current = null;
+        const anchorMessage = messagesRef.current.find((message) => !message.deleted);
+        preserveScrollRef.current = captureTimelineAnchor(
+          chatScrollRef.current,
+          anchorMessage ? document.getElementById(`gmsg-${anchorMessage.id}`) : null
+        );
+        setMessages((previous) => prependTimelinePage(previous, older));
       }
     } catch (err) {
-      preserveScrollRef.current = null;
       console.error("Load older failed:", err);
     } finally {
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
-  }, [groupId, hasMoreMessages, messages]);
+  }, [groupId, hasMoreMessages]);
 
   useLayoutEffect(() => {
     loadOlderRef.current = loadOlder;
-  });
+  }, [loadOlder]);
 
   useEffect(() => {
     const root = chatScrollRef.current;
@@ -674,15 +585,12 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     );
     io.observe(target);
     return () => io.disconnect();
-  }, [groupId, hasMoreMessages, messages.length]);
+  }, [groupId, hasMoreMessages, messages.length, scrollLocked]);
 
   useLayoutEffect(() => {
-    const el = chatScrollRef.current;
-    const preserved = preserveScrollRef.current;
-    if (!el || !preserved) return;
-    el.scrollTop = el.scrollHeight - preserved.height + preserved.top;
+    restoreTimelineAnchor(chatScrollRef.current, preserveScrollRef.current);
     preserveScrollRef.current = null;
-  }, [messages]);
+  }, [messages, isLoadingOlder]);
 
   const scrollToBottom = useCallback((smooth = false) => {
     if (scrollLockedRef.current) return;
@@ -1025,9 +933,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     try {
       if (el) await disintegrate(el);
       await deleteGroupMessage(groupId, id);
-      if (olderMessageIdsRef.current.delete(id)) {
-        setMessages((previous) => previous.filter((message) => message.id !== id));
-      }
+      setMessages((previous) => previous.filter((message) => message.id !== id));
     } catch (err) {
       console.error("Delete failed:", err);
       if (el) el.style.visibility = "";

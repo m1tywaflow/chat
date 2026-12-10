@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { collection, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import {
   subscribeToChannelDoc,
   subscribeToChannelPost,
@@ -119,12 +121,16 @@ export default function PostCommentsView({
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [profileUid, setProfileUid] = useState<string | null>(null);
 
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const commentRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastCaretPos = useRef(0);
-  const prevCountRef = useRef(-1);
+  const nearBottomRef = useRef(true);
+  const followCommentsRef = useRef(false);
+  const pendingCommentId = useRef<string | null>(null);
+  const sendingRef = useRef(false);
+  const draftRevision = useRef(0);
 
   const isOwner = channel?.ownerId === myUid;
   const isAdmin = !!channel && (channel as any).admins?.includes?.(myUid);
@@ -141,33 +147,58 @@ export default function PostCommentsView({
   }, [channelId, postId]);
 
   useEffect(() => {
-    prevCountRef.current = -1;
+    let previousLastId: string | undefined;
+    let firstSnapshot = true;
     const unsub = subscribeToPostComments(channelId, postId, (c) => {
-      setComments(c);
-      const grew = c.length > prevCountRef.current;
-      prevCountRef.current = c.length;
-      if (grew) {
-        requestAnimationFrame(() =>
-          bottomRef.current?.scrollIntoView({ behavior: "instant" })
-        );
+      const lastId = c.at(-1)?.id;
+      const ownComment = pendingCommentId.current;
+      if (ownComment && c.some((comment) => comment.id === ownComment)) {
+        followCommentsRef.current = true;
+        pendingCommentId.current = null;
+      } else if (firstSnapshot || (lastId && lastId !== previousLastId && nearBottomRef.current)) {
+        followCommentsRef.current = true;
       }
+      firstSnapshot = false;
+      previousLastId = lastId;
+      setComments(c);
     });
     return () => unsub();
   }, [channelId, postId]);
 
-  useEffect(() => {
-    checkIsSubscribed(channelId, myUid).then(setIsSub);
-  }, [channelId, myUid]);
+  useLayoutEffect(() => {
+    const root = scrollRef.current;
+    if (!root || !followCommentsRef.current) return;
+    root.scrollTop = root.scrollHeight;
+    nearBottomRef.current = true;
+    followCommentsRef.current = false;
+  }, [comments, channel, post]);
 
   useEffect(() => {
-    const missing = Array.from(new Set(comments.map((c) => c.authorId))).filter(
-      (id) => !profiles[id]
-    );
-    if (missing.length === 0) return;
-    getUsersByIds(missing).then((map) =>
-      setProfiles((prev) => ({ ...prev, ...map }))
-    );
-  }, [comments, profiles]);
+    let active = true;
+    checkIsSubscribed(channelId, myUid).then((subscribed) => {
+      if (active) setIsSub(subscribed);
+    }).catch((error) => console.error("Couldn’t load channel subscription:", error));
+    return () => { active = false; };
+  }, [channelId, myUid]);
+
+  const authorKey = useMemo(
+    () => JSON.stringify([...new Set(comments.map((comment) => comment.authorId))].sort()),
+    [comments]
+  );
+
+  useEffect(() => {
+    const authorIds = JSON.parse(authorKey) as string[];
+    if (!authorIds.length) return;
+    let active = true;
+    void getUsersByIds(authorIds).then((map) => {
+      if (active) setProfiles(map);
+    });
+    return () => { active = false; };
+  }, [authorKey]);
+
+  useEffect(() => {
+    if (imagePreview) return () => URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
 
   useEffect(() => {
     if (!openReactionPickerId) return;
@@ -215,39 +246,53 @@ export default function PostCommentsView({
 
   async function handleSend(stickerToken?: string) {
     if (!stickerToken && !text.trim() && !imageFile) return;
-    if (sending) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     const reply = replyingTo;
+    const revision = draftRevision.current;
+    const sentFile = stickerToken ? null : imageFile;
+    const sentPreview = imagePreview;
+    const commentId = doc(collection(db, "channels", channelId, "posts", postId, "comments")).id;
     setSending(true);
     try {
       let imageUrl: string | null = null;
-      if (!stickerToken && imageFile) imageUrl = await uploadCommentImage(imageFile);
+      if (sentFile) imageUrl = await uploadCommentImage(sentFile);
 
+      pendingCommentId.current = commentId;
       await createComment(
         channelId,
         postId,
         myUid,
         stickerToken ?? text.trim(),
         buildReplyPayload(),
-        imageUrl
+        imageUrl,
+        commentId
       );
       setReplyingTo((current) => current === reply ? null : current);
       if (stickerToken) {
         closeEmojiPanel();
         return;
       }
-      setText("");
-      lastCaretPos.current = 0;
-      setImageFile(null);
-      setImagePreview(null);
-      inputRef.current?.focus();
+      if (draftRevision.current === revision) {
+        setText("");
+        lastCaretPos.current = 0;
+      }
+      if (sentFile) {
+        setImageFile((current) => current === sentFile ? null : current);
+        setImagePreview((current) => current === sentPreview ? null : current);
+      }
+      inputRef.current?.focus({ preventScroll: true });
     } catch (err) {
+      if (pendingCommentId.current === commentId) pendingCommentId.current = null;
       console.error("Comment failed:", err);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
 
   function handleTyping(e: React.ChangeEvent<HTMLInputElement>) {
+    draftRevision.current++;
     setText(e.target.value);
     lastCaretPos.current = e.target.selectionStart ?? e.target.value.length;
   }
@@ -261,6 +306,7 @@ export default function PostCommentsView({
     const pos = lastCaretPos.current ?? text.length;
     const newText = text.slice(0, pos) + token + text.slice(pos);
     const newPos = pos + token.length;
+    draftRevision.current++;
     setText(newText);
     lastCaretPos.current = newPos;
     requestAnimationFrame(() => {
@@ -270,7 +316,10 @@ export default function PostCommentsView({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") handleSend();
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) {
+      e.preventDefault();
+      void handleSend();
+    }
     if (e.key === "Escape" && replyingTo) setReplyingTo(null);
   }
 
@@ -360,7 +409,14 @@ export default function PostCommentsView({
       </div>
 
       {/* scroll area: post + comments */}
-      <div className="chat-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4">
+      <div
+        ref={scrollRef}
+        onScroll={(event) => {
+          const root = event.currentTarget;
+          nearBottomRef.current = root.scrollHeight - root.scrollTop - root.clientHeight < 120;
+        }}
+        className="chat-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4"
+      >
         {/* the post itself */}
         {postIsSticker || postIsTextSticker ? (
           <div className="mb-3 flex flex-col items-start gap-1">
@@ -635,7 +691,6 @@ export default function PostCommentsView({
           })}
         </div>
 
-        <div ref={bottomRef} />
       </div>
 
       {/* composer */}

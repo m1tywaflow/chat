@@ -46,6 +46,7 @@ export default function ChannelComposer({
     const fileRef = useRef<HTMLInputElement | null>(null);
     const caretRef = useRef(0);
     const previewUrlRef = useRef<string | null>(null);
+    const busyRef = useRef(false);
     const textRef = useRef(text);
     const lastSyncedRef = useRef<string | null>(text);
     const localTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,8 +209,10 @@ export default function ChannelComposer({
     const canSend = (text.trim().length > 0 || !!file) && !busy;
 
     async function submit(stickerToken?: string) {
-        if (busy || (!stickerToken && !canSend)) return;
-        const submitted = stickerToken ?? text.trim();
+        if (busyRef.current || (!stickerToken && !canSend)) return;
+        const submitted = stickerToken ?? textRef.current.trim();
+        const sentPreview = previewUrlRef.current;
+        busyRef.current = true;
         setBusy(true);
         try {
             await onPost(submitted, stickerToken ? null : file);
@@ -222,9 +225,10 @@ export default function ChannelComposer({
                 caretRef.current = 0;
                 discardDraft();
             }
-            clearFile();
+            if (sentPreview && sentPreview === previewUrlRef.current) clearFile();
         } catch {
         } finally {
+            busyRef.current = false;
             setBusy(false);
         }
     }

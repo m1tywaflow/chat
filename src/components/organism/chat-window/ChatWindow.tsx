@@ -1851,7 +1851,11 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
-import { formatLastSeen, isOnline } from "@/lib/formatLastSeen";
+import { usePresenceStatus } from "@/hooks/usePresenceStatus";
+import {
+  captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
+  reconcilePendingMessages, restoreTimelineAnchor, type TimelineAnchor,
+} from "@/lib/conversationTimeline";
 import { useChatStore } from "@/store/chat-store";
 import {
   subscribeToMessages,
@@ -1875,7 +1879,7 @@ import { forwardMessageToGroup } from "@/lib/firestore/groups";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
+import { collection, onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
   X,
   CornerUpLeft,
@@ -1968,12 +1972,6 @@ interface MenuPos {
   top: number;
 }
 
-interface PendingMessageMatch {
-  senderId?: string;
-  text?: string;
-  imageUrl?: string | null;
-}
-
 type ConfirmState =
   | { kind: "message"; id: string }
   | { kind: "bulk"; ids: string[] }
@@ -2026,39 +2024,6 @@ function buildPinText(m: any): string {
     if (sticker) return `::${sticker.id}::`;
   }
   return "📷 Photo";
-}
-
-function matchesPendingMessage(
-  pending: PendingMessageMatch,
-  message: PendingMessageMatch
-) {
-  if (
-    pending.senderId !== message.senderId ||
-    (pending.text || "") !== (message.text || "")
-  ) {
-    return false;
-  }
-  return isBlobUrl(pending.imageUrl)
-    ? Boolean(message.imageUrl)
-    : (pending.imageUrl || null) === (message.imageUrl || null);
-}
-
-function splitPending(pending: any[], messages: any[]) {
-  const consumed = new Set<number>();
-  const matched: any[] = [];
-  const rest: any[] = [];
-  for (const item of pending) {
-    const index = messages.findIndex(
-      (message, i) => !consumed.has(i) && matchesPendingMessage(item, message)
-    );
-    if (index === -1) {
-      rest.push(item);
-    } else {
-      consumed.add(index);
-      matched.push(item);
-    }
-  }
-  return { matched, rest };
 }
 
 function getConfirmCopy(confirm: NonNullable<ConfirmState>) {
@@ -2403,7 +2368,8 @@ const ChatHeader = memo(function ChatHeader({
     fn();
   };
 
-  const online = otherUser ? isOnline(otherUser) : false;
+  const presenceStatus = usePresenceStatus(isSaved ? null : otherUser);
+  const online = presenceStatus === "Online";
   const gift = otherUser?.featuredGift ? GIFTS[otherUser.featuredGift] : undefined;
 
   return (
@@ -2496,7 +2462,7 @@ const ChatHeader = memo(function ChatHeader({
                     className="text-zinc-500"
                     style={{ color: isLightTheme ? "#64748b" : undefined }}
                   >
-                    {formatLastSeen(otherUser.lastSeen)}
+                    {presenceStatus}
                   </span>
                 )}
               </span>
@@ -2658,10 +2624,10 @@ export default function ChatWindow() {
   const activeChatIdRef = useRef<string | null>(chatId);
   const confirmedMessageIdsRef = useRef<Set<string>>(new Set());
   const scrollIntentRef = useRef<"initial" | "follow" | "force" | null>(null);
-  const isLoadingOlderRef = useRef(false);
-  const olderMessageIdsRef = useRef<Set<string>>(new Set());
+  const olderRequestRef = useRef<symbol | null>(null);
+  const reachedStartRef = useRef(false);
   const readReceiptIdsRef = useRef<Set<string>>(new Set());
-  const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
+  const preserveScrollRef = useRef<TimelineAnchor | null>(null);
   const callBusyRef = useRef(false);
   const scrollLockedRef = useRef(false);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
@@ -2733,8 +2699,8 @@ export default function ChatWindow() {
     setHasMoreMessages(false);
     setIsLoadingOlder(false);
     setIsInitialLoadComplete(false);
-    isLoadingOlderRef.current = false;
-    olderMessageIdsRef.current = new Set();
+    olderRequestRef.current = null;
+    reachedStartRef.current = false;
     readReceiptIdsRef.current = new Set();
     preserveScrollRef.current = null;
   }, [chatId, store, commitPending]);
@@ -2745,7 +2711,7 @@ export default function ChatWindow() {
       chatId,
       (msgs, hasMore) => {
         if (activeChatIdRef.current !== chatId || auth.currentUser?.uid !== myUid) return;
-        setHasMoreMessages(hasMore);
+        setHasMoreMessages(hasMore && !reachedStartRef.current);
 
         const isFirstLoadForThisChat = unreadComputedForChat.current !== chatId;
         const prevIds = confirmedMessageIdsRef.current;
@@ -2788,17 +2754,11 @@ export default function ChatWindow() {
           }
         }
 
-        setMessages((previous) => {
-          const older = previous.filter(
-            (message) =>
-              olderMessageIdsRef.current.has(message.id) && !nextIds.has(message.id)
-          );
-          return older.length ? [...older, ...msgs] : msgs;
-        });
+        setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
         setMessageScope(`${chatId}:${myUid}`);
 
         if (pendingRef.current.length) {
-          const { matched, rest } = splitPending(pendingRef.current, msgs);
+          const { matched, rest } = reconcilePendingMessages(pendingRef.current, nextIds);
           if (matched.length) {
             matched.forEach(revokeBlob);
             commitPending(rest);
@@ -2876,44 +2836,39 @@ export default function ChatWindow() {
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < NEAR_BOTTOM_THRESHOLD;
+    if (isNearBottom.current === nearBottom) return;
     isNearBottom.current = nearBottom;
-    setShowScrollButton((prev) => (prev === !nearBottom ? prev : !nearBottom));
+    setShowScrollButton(!nearBottom);
   }, []);
 
   const loadOlder = useCallback(async () => {
     if (!chatId) return;
-    if (isLoadingOlderRef.current || !hasMoreMessages) return;
+    if (olderRequestRef.current || !hasMoreMessages) return;
     const oldest = messagesRef.current[0];
     if (!oldest) return;
 
-    isLoadingOlderRef.current = true;
+    const request = Symbol();
+    olderRequestRef.current = request;
     setIsLoadingOlder(true);
-
-    const el = chatScrollRef.current;
-    preserveScrollRef.current = el
-      ? { height: el.scrollHeight, top: el.scrollTop }
-      : null;
 
     try {
       const { messages: older, hasMore } = await loadOlderMessages(chatId, oldest);
-      if (activeChatIdRef.current !== chatId) return;
+      if (olderRequestRef.current !== request || activeChatIdRef.current !== chatId) return;
+      if (!hasMore) reachedStartRef.current = true;
       setHasMoreMessages(hasMore);
       if (older.length) {
-        setMessages((prev) => {
-          const existingIds = new Set(prev.map((m) => m.id));
-          const deduped = older.filter((m) => !existingIds.has(m.id));
-          deduped.forEach((message) => olderMessageIdsRef.current.add(message.id));
-          return [...deduped, ...prev];
-        });
-      } else {
-        preserveScrollRef.current = null;
+        const anchorMessage = messagesRef.current.find((message) => !message.deleted);
+        preserveScrollRef.current = captureTimelineAnchor(
+          chatScrollRef.current,
+          anchorMessage ? document.getElementById(`msg-${anchorMessage.id}`) : null
+        );
+        setMessages((previous) => prependTimelinePage(previous, older));
       }
     } catch (err) {
-      preserveScrollRef.current = null;
       console.error("Load older failed:", err);
     } finally {
-      if (activeChatIdRef.current === chatId) {
-        isLoadingOlderRef.current = false;
+      if (olderRequestRef.current === request) {
+        olderRequestRef.current = null;
         setIsLoadingOlder(false);
       }
     }
@@ -2935,15 +2890,12 @@ export default function ChatWindow() {
     );
     io.observe(target);
     return () => io.disconnect();
-  }, [chatId, hasMoreMessages, messages.length]);
+  }, [chatId, hasMoreMessages, messages.length, scrollLocked]);
 
   useLayoutEffect(() => {
-    const el = chatScrollRef.current;
-    const preserved = preserveScrollRef.current;
-    if (!el || !preserved) return;
-    el.scrollTop = el.scrollHeight - preserved.height + preserved.top;
+    restoreTimelineAnchor(chatScrollRef.current, preserveScrollRef.current);
     preserveScrollRef.current = null;
-  }, [messages]);
+  }, [messages, isLoadingOlder]);
 
   const scrollToBottom = useCallback((smooth = false) => {
     if (scrollLockedRef.current) return;
@@ -3047,9 +2999,9 @@ export default function ChatWindow() {
       if (!chatId || !myUid) return;
       const currentReply = replyMessage;
 
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const messageId = doc(collection(db, "chats", chatId, "messages")).id;
       const optimisticMsg = {
-        id: tempId,
+        id: messageId,
         senderId: myUid,
         text,
         imageUrl: previewUrl || undefined,
@@ -3082,13 +3034,17 @@ export default function ChatWindow() {
           currentReply,
           upload?.url,
           upload?.width,
-          upload?.height
+          upload?.height,
+          messageId
         );
       } catch (err) {
         console.error("Send failed:", err);
         if (activeChatIdRef.current === chatId) {
-          commitPending(pendingRef.current.filter((p) => p.id !== tempId));
-          if (text) composerRef.current?.restoreText(text);
+          commitPending(pendingRef.current.filter((p) => p.id !== messageId));
+          if (auth.currentUser?.uid === myUid) {
+            if (text) composerRef.current?.restoreText(text);
+            if (file) composerRef.current?.restoreFile(file);
+          }
         }
         if (isBlobUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
       }
@@ -3418,11 +3374,8 @@ export default function ChatWindow() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const visiblePending = pendingMessages.length
-      ? splitPending(pendingMessages, messages).rest
-      : pendingMessages;
-    const merged = visiblePending.length
-      ? [...messages, ...visiblePending]
+    const merged = pendingMessages.length
+      ? [...messages, ...pendingMessages]
       : messages;
     const all = merged.filter((m) => !m.deleted);
     const count = all.length;
@@ -3498,7 +3451,7 @@ export default function ChatWindow() {
     try {
       if (el) await disintegrate(el);
       await deleteMessage(chatId, id);
-      if (olderMessageIdsRef.current.delete(id)) {
+      if (activeChatIdRef.current === chatId) {
         setMessages((previous) => previous.filter((message) => message.id !== id));
       }
     } catch (err) {
@@ -3542,6 +3495,10 @@ export default function ChatWindow() {
 
     try {
       await deleteMessages(chatId, ids);
+      if (activeChatIdRef.current === chatId) {
+        const deletedIds = new Set(ids);
+        setMessages((previous) => previous.filter((message) => !deletedIds.has(message.id)));
+      }
     } catch (err) {
       console.error("Bulk delete failed:", err);
       items.forEach((item) => {
@@ -3586,7 +3543,7 @@ export default function ChatWindow() {
   } = useMessageSearch({
     messages,
     hasMore: hasMoreMessages,
-    isLoadingOlderRef,
+    isLoadingOlderRef: olderRequestRef,
     loadOlderRef,
     scrollToMessage,
     idPrefix: "msg-",

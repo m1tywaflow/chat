@@ -105,7 +105,7 @@ function emptySearch(key: string | null, open = false) {
 interface UseMessageSearchOptions {
   messages: readonly SearchableMessage[];
   hasMore: boolean;
-  isLoadingOlderRef: RefObject<boolean>;
+  isLoadingOlderRef: RefObject<boolean | symbol | null>;
   loadOlderRef: RefObject<() => Promise<void>>;
   scrollToMessage: (id: string) => void;
   idPrefix: string;

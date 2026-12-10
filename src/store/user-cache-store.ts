@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import type { Presence } from "@/lib/formatLastSeen";
 
-export type CachedUser = { id: string } & Record<string, any>;
+export type CachedUser = { id: string } & Presence & Record<string, any>;
 
 interface UserCacheState {
-  entries: Record<string, CachedUser | null>;
+  entries: Partial<Record<string, CachedUser | null>>;
 }
 
 const RELEASE_DELAY_MS = 30000;

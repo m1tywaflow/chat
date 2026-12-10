@@ -29,6 +29,7 @@ import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { extractMentionUsernames } from "@/lib/mentions";
 import { getUserById } from "@/lib/firestore/users";
+import { createTimelineSnapshotReader } from "./timelineSnapshot";
 import {
   ensureSavedChat,
   getSavedChatId,
@@ -113,7 +114,8 @@ export async function sendMessage(
   replyTo?: any,
   imageUrl?: string,
   imageWidth?: number | null,
-  imageHeight?: number | null
+  imageHeight?: number | null,
+  messageId?: string
 ) {
   if (!chatId || !myUid || (!text.trim() && !imageUrl)) return;
 
@@ -127,7 +129,8 @@ export async function sendMessage(
   const recipient = otherUid && usernames.length ? await getUserById(otherUid) : null;
   const mentionsRecipient = usernames.includes(recipient?.username?.toLowerCase() ?? "");
   const chatRef = doc(db, "chats", chatId);
-  const docRef = doc(collection(chatRef, "messages"));
+  const messages = collection(chatRef, "messages");
+  const docRef = messageId ? doc(messages, messageId) : doc(messages);
   const batch = writeBatch(db);
   batch.set(docRef, {
     senderId: myUid,
@@ -188,17 +191,11 @@ export function subscribeToMessages(
     limit(pageSize)
   );
 
+  const readSnapshot = createTimelineSnapshotReader<{ id: string }>();
   return onSnapshot(
     q,
     (snap) => {
-      const docs = [...snap.docs].reverse();
-      cb(
-        docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        })),
-        snap.docs.length === pageSize
-      );
+      cb(readSnapshot(snap).reverse(), snap.size === pageSize);
     },
     (error) => onError?.(error)
   );

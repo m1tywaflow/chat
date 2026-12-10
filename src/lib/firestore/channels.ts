@@ -25,6 +25,7 @@ import {
 import { db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
+import { createTimelineSnapshotReader } from "./timelineSnapshot";
 import {
   Channel,
   ChannelPost,
@@ -313,11 +314,9 @@ export function subscribeToChannelPosts(
     orderBy(documentId(), "desc"),
     limit(CHANNEL_POSTS_PAGE_SIZE)
   );
+  const readSnapshot = createTimelineSnapshotReader<ChannelPost>();
   return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({ id: d.id, ...d.data() })) as ChannelPost[],
-      snap.docs.length === CHANNEL_POSTS_PAGE_SIZE
-    );
+    callback(readSnapshot(snap), snap.size === CHANNEL_POSTS_PAGE_SIZE);
   });
 }
 
@@ -580,10 +579,9 @@ export function subscribeToPostComments(
     collection(db, "channels", channelId, "posts", postId, "comments"),
     orderBy("createdAt", "asc")
   );
+  const readSnapshot = createTimelineSnapshotReader<ChannelComment>();
   return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({ id: d.id, ...d.data() })) as ChannelComment[]
-    );
+    callback(readSnapshot(snap));
   });
 }
 
@@ -593,25 +591,23 @@ export async function createComment(
   authorId: string,
   text: string,
   replyTo: ChannelCommentReplyTo | null = null,
-  imageUrl: string | null = null
+  imageUrl: string | null = null,
+  commentId?: string
 ) {
-  const isSub = await checkIsSubscribed(channelId, authorId);
-  if (!isSub) throw new Error("Only subscribers can comment");
-  const commentRef = doc(
-    collection(db, "channels", channelId, "posts", postId, "comments")
-  );
+  const comments = collection(db, "channels", channelId, "posts", postId, "comments");
+  const commentRef = commentId ? doc(comments, commentId) : doc(comments);
   const postRef = doc(db, "channels", channelId, "posts", postId);
-  await runTransaction(db, async (tx) => {
-    tx.set(commentRef, {
-      authorId,
-      text,
-      imageUrl: imageUrl || null,
-      createdAt: serverTimestamp(),
-      replyTo: replyTo || null,
-      reactions: {},
-    });
-    tx.update(postRef, { commentCount: increment(1) });
+  const batch = writeBatch(db);
+  batch.set(commentRef, {
+    authorId,
+    text,
+    imageUrl: imageUrl || null,
+    createdAt: serverTimestamp(),
+    replyTo: replyTo || null,
+    reactions: {},
   });
+  batch.update(postRef, { commentCount: increment(1) });
+  await batch.commit();
 }
 
 export async function deleteComment(

@@ -8,10 +8,15 @@ const {
   screen,
   session,
   desktopCapturer,
+  shell,
 } = require("electron");
 const path = require("path");
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron's main entry point is CommonJS.
 const { createDesktopNotifications } = require("./notifications/main");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron's main entry point is CommonJS.
+const { createDiagnostics } = require("./diagnostics");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- The package carries the diagnostic build flag.
+const { nexoDiagnostics } = require("../package.json");
 
 app.disableHardwareAcceleration();
 
@@ -19,6 +24,7 @@ let mainWindow;
 let tray;
 let desktopNotifications;
 let pickerWindow = null;
+let diagnostics;
 
 let unreadCount = 0;
 
@@ -224,6 +230,7 @@ function createWindow() {
     frame: false,
     autoHideMenuBar: true,
   });
+  diagnostics?.watch(mainWindow.webContents);
   mainWindow.on("maximize", () => {
     mainWindow.webContents.send("window-maximized-change", true);
   });
@@ -467,6 +474,13 @@ function createTray() {
           mainWindow.focus();
         },
       },
+      ...(diagnostics ? [{
+        label: "Save diagnostic report",
+        async click() {
+          await diagnostics.sample(mainWindow?.webContents);
+          shell.showItemInFolder(diagnostics.logPath);
+        },
+      }] : []),
       { type: "separator" },
       {
         label: "Quit",
@@ -526,6 +540,13 @@ function openChatFromNotification(chatId) {
   mainWindow.show();
   mainWindow.focus();
   mainWindow.webContents.send("open-chat", chatId);
+}
+
+if (nexoDiagnostics === true) {
+  const directory = path.join(app.getPath("appData"), "chatik-diagnostics");
+  diagnostics = createDiagnostics(app, directory);
+  app.setPath("userData", directory);
+  app.setPath("sessionData", directory);
 }
 
 app.whenReady().then(() => {
