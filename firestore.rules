@@ -675,6 +675,10 @@ service cloud.firestore {
       match /drafts/{chatId} {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+
+      match /settings/archive {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
     }
 
     match /chats/{chatId} {

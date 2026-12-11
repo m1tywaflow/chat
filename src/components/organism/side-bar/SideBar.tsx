@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useChatStore } from "@/store/chat-store";
 import { useChannelStore } from "@/store/channel-store";
 import { useGroupStore } from "@/store/group-store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useConversationArchive } from "@/hooks/useConversationArchive";
+import { conversationKey, mergePinOrder, partitionConversations } from "@/lib/conversationArchive";
 import {
   subscribeToUserChats,
   createOrGetChat,
   togglePinChat,
   markChatAsRead,
 } from "@/lib/firestore/chats";
-import { findUserByUsername, searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
+import { findUserByUsername, getUserById, searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
 import { getUsernameFromProfileLink } from "@/lib/profile-links";
 import {
   subscribeToMyChannels,
@@ -27,23 +29,28 @@ import {
 import { setConversationOrder } from "@/lib/firestore/order";
 import {
   buildConversationItems,
+  openConversation,
   sortConversationItems,
   sortByRecency,
   ConversationItem,
 } from "@/lib/mergeConversations";
 import { ensureSavedChat, getSavedChatId, getSavedParticipant } from "@/lib/savedChat";
-import { Chat } from "@/types/chat";
+import type { User } from "@/types/user";
 import { Channel } from "@/types/channel";
 import { Group } from "@/types/group";
 import ChatItem from "./ChatItem";
 import ChannelItem from "../channel/ChannelItem";
 import GroupItem from "../group/groupItem";
+import ArchiveRow from "./ArchiveRow";
 import CreateChannelModal from "../channel/CreateChannelModal";
 import ChannelSearchModal from "../channel/ChannelSearchModal";
 import ProfileModal from "../profile-modal/ProfileModal";
 import CreateGroupModal from "../group/createGroupModal";
 import UserProfileModal from "../profile-modal/UserProfileModal";
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
   Settings,
   Search,
   UserCircle,
@@ -59,14 +66,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { db } from "@/lib/firebase";
-import { doc, getDoc, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, updateDoc } from "firebase/firestore";
 import {
   useThemeStore,
   DEFAULT_DARK,
   DEFAULT_LIGHT,
 } from "@/store/theme-store";
 import { canMarkConversationRead } from "@/hooks/useConversationUnread";
-import { openConversation } from "@/lib/mergeConversations";
 import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
 import { preloadImage } from "@/lib/imagePreload";
@@ -105,6 +111,9 @@ export default function SideBar() {
   const initGroups = useGroupStore((s) => s.initGroups);
   const disposeGroups = useGroupStore((s) => s.disposeGroups);
   const { firebaseUser } = useCurrentUser();
+  const uid = firebaseUser?.uid;
+  const archive = useConversationArchive(uid);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const { mode, customTheme } = useThemeStore();
 
   const theme =
@@ -116,7 +125,7 @@ export default function SideBar() {
 
   const [query, setQuery] = useState("");
   const [searchVersion, setSearchVersion] = useState(0);
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [pinnedChats, setPinnedChats] = useState<Record<string, boolean>>({});
@@ -144,7 +153,7 @@ export default function SideBar() {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  const [profileUser, setProfileUser] = useState<any | null>(null);
+  const [profileUser, setProfileUser] = useState<User | null>(null);
 
   const ctxRef = useRef<HTMLDivElement | null>(null);
   const channelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -219,13 +228,16 @@ export default function SideBar() {
     return () => unsub();
   }, [firebaseUser]);
 
-  useEffect(() => {
-    if (isSearchComposingRef.current) return;
-    if (!query.trim()) {
+  function changeSearch(value: string) {
+    setQuery(value);
+    if (!value.trim()) {
       setUsers([]);
       setLoading(false);
-      return;
     }
+  }
+
+  useEffect(() => {
+    if (isSearchComposingRef.current || !query.trim()) return;
     let cancelled = false;
     const timeout = setTimeout(async () => {
       setLoading(true);
@@ -251,13 +263,27 @@ export default function SideBar() {
     };
   }, [query, firebaseUser, searchVersion]);
 
-  useEffect(() => {
-    if (!ctxMenu) return;
+  useLayoutEffect(() => {
+    const menu = ctxRef.current;
+    if (!ctxMenu || !menu) return;
+    const margin = 8;
+    menu.style.top = `${Math.max(margin, Math.min(ctxMenu.y, window.innerHeight - menu.offsetHeight - margin))}px`;
+    menu.style.left = `${Math.max(margin, Math.min(ctxMenu.x, window.innerWidth - menu.offsetWidth - margin))}px`;
+
     function handleClick() {
       setCtxMenu(null);
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setCtxMenu(null);
+    }
     window.addEventListener("click", handleClick);
-    return () => window.removeEventListener("click", handleClick);
+    window.addEventListener("resize", handleClick);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("click", handleClick);
+      window.removeEventListener("resize", handleClick);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [ctxMenu]);
 
   useEffect(() => {
@@ -299,16 +325,15 @@ export default function SideBar() {
     if (!firebaseUser) return;
     const chatId = await createOrGetChat(firebaseUser.uid, otherUid);
     openConversation("chat", chatId);
-    setQuery("");
-    setUsers([]);
+    changeSearch("");
     setProfileUser(null);
   }
 
-  async function openUserProfile(u: any) {
+  async function openUserProfile(u: User) {
     setProfileUser(u);
     try {
-      const snap = await getDoc(doc(db, "users", u.id));
-      if (snap.exists()) setProfileUser({ id: u.id, ...snap.data() });
+      const profile = await getUserById(u.id);
+      if (profile) setProfileUser((current) => current?.id === u.id ? profile : current);
     } catch {
       return;
     }
@@ -344,6 +369,12 @@ export default function SideBar() {
     setCtxMenu(null);
   }
 
+  function handleArchive() {
+    if (!ctxMenu) return;
+    setCtxMenu(null);
+    void archive.setArchived(conversationKey(ctxMenu), !archiveOpen);
+  }
+
   async function confirmDelete() {
     if (!deleteConfirm || !firebaseUser) return;
 
@@ -371,7 +402,7 @@ export default function SideBar() {
     setDeleteConfirm(null);
   }
 
-  async function handleDrop(bucketIds: string[]) {
+  async function handleDrop() {
     if (
       !draggedId ||
       !dragOverId ||
@@ -382,7 +413,7 @@ export default function SideBar() {
       setDragOverId(null);
       return;
     }
-    const ids = [...bucketIds];
+    const ids = pinnedList.map((item) => item.id);
     const from = ids.indexOf(draggedId);
     const to = ids.indexOf(dragOverId);
     setDraggedId(null);
@@ -390,53 +421,68 @@ export default function SideBar() {
     if (from === -1 || to === -1) return;
     ids.splice(from, 1);
     ids.splice(to, 0, draggedId);
-    await setConversationOrder(firebaseUser.uid, ids);
+    const orderIds = mergePinOrder(allPinned.map((item) => item.id), ids);
+    await setConversationOrder(firebaseUser.uid, orderIds);
   }
 
-  const { pinnedList, mergedList } = useMemo(() => {
-    const visibleChats = chats.filter((chat) => !chat.deleted && !chat.isSaved);
-    const allItems = buildConversationItems(visibleChats, myChannels, groups);
+  const { inbox, archived } = useMemo(() => {
+    const conversations = buildConversationItems(chats, myChannels, groups);
+    // The Firestore query ordered by updatedAt omits an unused Saved messages chat.
+    if (uid && !chats.some((chat) => chat.isSaved)) {
+      const id = getSavedChatId(uid);
+      conversations.push({
+        type: "chat",
+        id,
+        sortTime: 0,
+        data: {
+          id,
+          participant: getSavedParticipant(uid),
+          lastMessage: "",
+          lastMessageTime: "",
+          unreadCount: 0,
+          isSaved: true,
+        },
+      });
+    }
+    return partitionConversations(conversations, archive.keys);
+  }, [chats, myChannels, groups, archive.keys, uid]);
+  const items = archiveOpen ? archived : inbox;
+  // Another device can move the menu target or empty the archive.
+  if (ctxMenu && !items.some((item) => item.type === ctxMenu.type && item.id === ctxMenu.id)) {
+    setCtxMenu(null);
+  }
+  if (archiveOpen && !archived.length) setArchiveOpen(false);
+
+  const { allPinned, pinnedList, mergedList } = useMemo(() => {
     const isPinned = (item: ConversationItem) =>
       item.type === "chat"
-        ? pinnedChats[item.id]
+        ? !item.data.isSaved && pinnedChats[item.id]
         : item.type === "channel"
           ? pinnedChannels[item.id]
           : pinnedGroups[item.id];
 
+    const allPinned = sortConversationItems([...inbox, ...archived].filter(isPinned), order);
     return {
-      pinnedList: sortConversationItems(allItems.filter(isPinned), order),
-      mergedList: sortByRecency(allItems.filter((item) => !isPinned(item))),
+      allPinned,
+      pinnedList: allPinned.filter((item) => archive.keys.has(conversationKey(item)) === archiveOpen),
+      mergedList: sortByRecency(items.filter((item) => !isPinned(item))),
     };
   }, [
-    chats,
-    groups,
-    myChannels,
+    items,
+    archive.keys,
+    archiveOpen,
+    archived,
+    inbox,
     order,
     pinnedChannels,
     pinnedChats,
     pinnedGroups,
   ]);
 
-  const savedChat = useMemo<Chat | null>(() => {
-    if (!firebaseUser) return null;
-    const found = chats.find((chat) => chat.isSaved);
-    if (found) return found;
-    return {
-      id: getSavedChatId(firebaseUser.uid),
-      participant: getSavedParticipant(
-        firebaseUser.uid
-      ) as unknown as Chat["participant"],
-      lastMessage: "",
-      lastMessageTime: "",
-      unreadCount: 0,
-      isSaved: true,
-    };
-  }, [chats, firebaseUser]);
-
   const chatsLoaded = chatsLoadedFor === firebaseUser?.uid;
   const channelsLoaded = channelsLoadedFor === firebaseUser?.uid;
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
-  const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded;
+  const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
 
   useEffect(() => {
     if (!firebaseUser || query.trim()) return;
@@ -479,11 +525,15 @@ export default function SideBar() {
       ? "#d9dce3"
       : "rgba(255,255,255,0.07)";
 
-  function renderItem(
-    item: ConversationItem,
-    pinned: boolean,
-    bucket: ConversationItem[]
-  ) {
+  function renderItem(item: ConversationItem, pinned: boolean) {
+    if (item.type === "chat" && item.data.isSaved) {
+      return (
+        <div key={conversationKey(item)} onContextMenu={(e) => e.preventDefault()}>
+          <ChatItem chat={item.data} />
+        </div>
+      );
+    }
+
     const isChannelOwner =
       item.type === "channel" &&
       (item.data as Channel).ownerId === firebaseUser?.uid;
@@ -494,7 +544,7 @@ export default function SideBar() {
 
     return (
       <div
-        key={item.id}
+        key={conversationKey(item)}
         onPointerEnter={() => preloadImage(conversationAvatar(item), "auto")}
         onFocus={() => preloadImage(conversationAvatar(item), "auto")}
         draggable={pinned}
@@ -504,7 +554,7 @@ export default function SideBar() {
           e.preventDefault();
           if (dragOverId !== item.id) setDragOverId(item.id);
         }}
-        onDrop={() => pinned && handleDrop(bucket.map((i) => i.id))}
+        onDrop={() => pinned && handleDrop()}
         onDragEnd={() => {
           setDraggedId(null);
           setDragOverId(null);
@@ -623,7 +673,31 @@ export default function SideBar() {
           } as React.CSSProperties
         }
       >
-        <div className="px-3 pt-3 pb-2">
+        {archiveOpen && (
+          <div className="sb-fade flex shrink-0 items-center gap-3 px-3 pt-3 pb-2">
+            <button
+              type="button"
+              onClick={() => setArchiveOpen(false)}
+              aria-label="Back to all chats"
+              title="Back to all chats"
+              className="sb-icon-button flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl"
+              style={{ color: subText }}
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <div className="flex-1">
+              <h2 className="text-[16px] font-semibold">Archived chats</h2>
+              {archive.deviceOnly && (
+                <p className="text-[11px]" style={{ color: subText }}>Saved on this device</p>
+              )}
+            </div>
+            <span className="mr-2 text-[13px] tabular-nums" style={{ color: subText }}>
+              {archived.length}
+            </span>
+          </div>
+        )}
+
+        <div hidden={archiveOpen} className="px-3 pt-3 pb-2">
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <div className="sb-field relative flex items-center w-full h-10 rounded-xl">
@@ -636,7 +710,7 @@ export default function SideBar() {
               <input
                 ref={searchInputRef}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => changeSearch(e.target.value)}
                 onCompositionStart={() => {
                   isSearchComposingRef.current = true;
                 }}
@@ -654,7 +728,7 @@ export default function SideBar() {
                 <button
                   onClick={() => {
                     isSearchComposingRef.current = false;
-                    setQuery("");
+                    changeSearch("");
                     searchInputRef.current?.focus();
                   }}
                   aria-label="Clear search"
@@ -791,22 +865,65 @@ export default function SideBar() {
           </div>
         )}
 
-        <div className="sidebar-scroll flex-1 overflow-y-auto">
+        {archive.saveFailed && (
+          <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]">
+            Couldn’t update the archive. Try again.
+            <button type="button" aria-label="Dismiss" onClick={archive.dismissError} className="cursor-pointer p-1">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        <div
+          key={archiveOpen ? "archive" : "inbox"}
+          className="sidebar-scroll flex-1 overflow-y-auto"
+          onScroll={() => ctxMenu && setCtxMenu(null)}
+        >
           {!ready ? (
             <SidebarSkeleton />
           ) : (
             <div className="pb-2">
-              {savedChat && (
-                <div
-                  key={savedChat.id}
-                  onContextMenu={(e) => e.preventDefault()}
-                  className="relative"
-                >
-                  <ChatItem chat={savedChat} />
-                </div>
+              {!archiveOpen && archived.length > 0 && (
+                <ArchiveRow
+                  onOpen={() => {
+                    changeSearch("");
+                    setArchiveOpen(true);
+                  }}
+                />
               )}
+              {items.length > 0 && (
+                <>
+                  {!archiveOpen && archived.length > 0 && (
+                    <div className="mx-4 h-px" style={{ background: menuDivider }} />
+                  )}
 
-              {pinnedList.length === 0 && mergedList.length === 0 ? (
+                  {pinnedList.length > 0 && (
+                    <div
+                      className={sectionHeaderClass}
+                      style={{ color: mutedText, background: theme.sideBarBg }}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Pin size={10} />
+                        Pinned
+                      </span>
+                      <span>{pinnedList.length}</span>
+                    </div>
+                  )}
+                  {pinnedList.map((item) => renderItem(item, true))}
+
+                  {pinnedList.length > 0 && mergedList.length > 0 && (
+                    <div
+                      className={sectionHeaderClass}
+                      style={{ color: mutedText, background: theme.sideBarBg }}
+                    >
+                      <span>{archiveOpen ? "Archived" : "All chats"}</span>
+                      <span>{mergedList.length}</span>
+                    </div>
+                  )}
+                  {mergedList.map((item) => renderItem(item, false))}
+                </>
+              )}
+              {archived.length === 0 && inbox.length === 1 && inbox[0].type === "chat" && inbox[0].data.isSaved && (
                 <div className="sb-fade flex flex-col items-center justify-center gap-3 text-center px-8 py-14">
                   <div
                     className="w-12 h-12 rounded-full flex items-center justify-center"
@@ -829,40 +946,6 @@ export default function SideBar() {
                     </p>
                   </div>
                 </div>
-              ) : (
-                <>
-                  <div
-                    className="mx-4 my-1 h-px"
-                    style={{ background: menuDivider }}
-                  />
-
-                  {pinnedList.length > 0 && (
-                    <div
-                      className={sectionHeaderClass}
-                      style={{ color: mutedText, background: theme.sideBarBg }}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Pin size={10} />
-                        Pinned
-                      </span>
-                      <span>{pinnedList.length}</span>
-                    </div>
-                  )}
-                  {pinnedList.map((item) => renderItem(item, true, pinnedList))}
-
-                  {pinnedList.length > 0 && mergedList.length > 0 && (
-                    <div
-                      className={sectionHeaderClass}
-                      style={{ color: mutedText, background: theme.sideBarBg }}
-                    >
-                      <span>All chats</span>
-                      <span>{mergedList.length}</span>
-                    </div>
-                  )}
-                  {mergedList.map((item) =>
-                    renderItem(item, false, mergedList)
-                  )}
-                </>
               )}
             </div>
           )}
@@ -964,7 +1047,7 @@ export default function SideBar() {
             boxShadow: popShadow,
             transformOrigin: "top left",
           }}
-          className="sb-pop min-w-[180px] rounded-xl border p-1"
+          className="sb-pop min-w-[180px] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl border p-1"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -991,6 +1074,23 @@ export default function SideBar() {
                 : ctxMenu.type === "channel"
                   ? "Pin channel"
                   : "Pin group"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleArchive}
+            disabled={archive.unavailable}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+            style={{ color: menuText }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = hoverBg)}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+          >
+            {archiveOpen ? (
+              <ArchiveRestore size={14} style={{ color: subText }} />
+            ) : (
+              <Archive size={14} style={{ color: subText }} />
+            )}
+            {archive.unavailable ? "Archive unavailable" : archiveOpen ? "Unarchive" : "Archive"}
           </button>
 
           {ctxMenu.type === "chat" && (

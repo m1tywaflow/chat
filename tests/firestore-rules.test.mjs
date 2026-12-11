@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { deleteApp, initializeApp } from "firebase/app";
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   connectFirestoreEmulator,
@@ -57,6 +58,23 @@ rulesTest("profile links stay public while drafts belong to one user", async () 
   await setDoc(doc(owner, "users", ownerId, "drafts", "chat"), { text: "draft" });
   await denied(getDocFromServer(doc(member, "users", ownerId, "drafts", "chat")));
   await denied(updateDoc(doc(member, "users", ownerId), { online: false }));
+});
+
+rulesTest("archive membership stays private and changes independently for each conversation", async () => {
+  const archive = (db) => doc(db, "users", ownerId, "settings", "archive");
+  const keys = ["chat:shared", "group:shared", "channel:shared"];
+  for (const key of keys) {
+    await setDoc(archive(owner), { keys: arrayUnion(key) }, { merge: true });
+  }
+  await setDoc(archive(owner), { keys: arrayUnion(keys[0]) }, { merge: true });
+  assert.deepEqual((await getDocFromServer(archive(owner))).data().keys, keys);
+  for (const other of [member, guest]) {
+    await denied(getDocFromServer(archive(other)));
+    await denied(setDoc(archive(other), { keys: [] }));
+    await denied(deleteDoc(archive(other)));
+  }
+  await setDoc(archive(owner), { keys: arrayRemove(keys[1]) }, { merge: true });
+  assert.deepEqual((await getDocFromServer(archive(owner))).data().keys, [keys[0], keys[2]]);
 });
 
 rulesTest("presence writes belong to the profile owner and use a server timestamp", async () => {
