@@ -912,6 +912,7 @@ export default function SideBar() {
         <ChannelSearchModal
           uid={firebaseUser.uid}
           myChannelIds={new Set(myChannels.map((c) => c.id))}
+          isLight={isLight}
           onClose={() => setSearchChannelOpen(false)}
           onOpenChannel={(channelId) => {
             setActiveChannel(channelId);
