@@ -66,7 +66,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import Header from "../header/header";
 import SideBar from "../side-bar/SideBar";
 import ChatWindow from "../chat-window/ChatWindow";
@@ -83,6 +83,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCallListener } from "@/hooks/useCallListener";
 import { useResizableSidebar } from "@/hooks/useResizableSidebar";
 import { openConversation } from "@/lib/mergeConversations";
+import { preloadStickerPreviews } from "@/lib/stickerPackClient";
 import IncomingCallModal from "../calls/IncomingCallModal";
 
 const CallWindow = dynamic(() => import("../calls/CallWindow"), { ssr: false });
@@ -93,6 +94,7 @@ export default function MainSection() {
   const activeCommentsPostId = useChannelStore((s) => s.activeCommentsPostId);
   const activeGroupId = useGroupStore((s) => s.activeGroupId);
   const { firebaseUser } = useCurrentUser();
+  const uid = firebaseUser?.uid;
   const activeCallId = useCallStore((s) => s.activeCall?.id);
   const hasActiveConversation = Boolean(activeChatId || activeGroupId || activeChannelId || activeCommentsPostId);
   const goingBack = useRef(false);
@@ -100,6 +102,17 @@ export default function MainSection() {
   useCallListener(firebaseUser?.uid);
 
   const { width: sidebarWidth, isDragging, onHandleMouseDown } = useResizableSidebar();
+
+  useEffect(() => {
+    if (!uid) return;
+    const warm = () => { void preloadStickerPreviews().catch(() => {}); };
+    if (typeof window.requestIdleCallback === "function") {
+      const request = window.requestIdleCallback(warm, { timeout: 800 });
+      return () => window.cancelIdleCallback(request);
+    }
+    const timer = window.setTimeout(warm, 150);
+    return () => window.clearTimeout(timer);
+  }, [uid]);
 
   useLayoutEffect(() => {
     let electronVisible = true;

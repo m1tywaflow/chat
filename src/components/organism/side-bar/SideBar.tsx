@@ -69,6 +69,7 @@ import { canMarkConversationRead } from "@/hooks/useConversationUnread";
 import { openConversation } from "@/lib/mergeConversations";
 import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
+import { preloadImage } from "@/lib/imagePreload";
 import SidebarSkeleton from "./SidebarSkeleton";
 
 interface CtxMenu {
@@ -84,6 +85,12 @@ interface DeleteConfirm {
   type: "chat" | "channel" | "group";
   id: string;
   isOwner?: boolean;
+}
+
+const AVATARS_TO_PRELOAD = 12;
+
+function conversationAvatar(item: ConversationItem): string | null | undefined {
+  return item.type === "chat" ? item.data.participant?.avatar : item.data.avatarUrl;
 }
 
 export default function SideBar() {
@@ -431,6 +438,19 @@ export default function SideBar() {
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded;
 
+  useEffect(() => {
+    if (!firebaseUser || query.trim()) return;
+    const pinned = pinnedList.slice(0, AVATARS_TO_PRELOAD);
+    const recent = mergedList.slice(0, AVATARS_TO_PRELOAD - pinned.length);
+    for (const item of [...pinned, ...recent]) {
+      if (item.type === "chat" && !chatsLoaded) continue;
+      if (item.type === "channel" && !channelsLoaded) continue;
+      if (item.type === "group" && !groupsLoaded) continue;
+      const avatar = conversationAvatar(item);
+      if (avatar) preloadImage(avatarThumb(avatar, 88));
+    }
+  }, [firebaseUser, query, pinnedList, mergedList, chatsLoaded, channelsLoaded, groupsLoaded]);
+
   const isLight = mode === "light";
   const accent = "#6d4ce8";
   const accentSoft = "#9b84ff";
@@ -475,6 +495,8 @@ export default function SideBar() {
     return (
       <div
         key={item.id}
+        onPointerEnter={() => preloadImage(conversationAvatar(item), "auto")}
+        onFocus={() => preloadImage(conversationAvatar(item), "auto")}
         draggable={pinned}
         onDragStart={() => pinned && setDraggedId(item.id)}
         onDragOver={(e) => {

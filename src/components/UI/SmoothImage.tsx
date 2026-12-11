@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { isImagePreloaded } from "@/lib/imagePreload";
 
 interface SmoothImageProps {
     src: string;
@@ -18,7 +19,7 @@ export default function SmoothImage({
     height,
 }: SmoothImageProps) {
     const imageRef = useRef<HTMLImageElement>(null);
-    const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+    const [loadedSrc, setLoadedSrc] = useState<string | null>(() => isImagePreloaded(src) ? src : null);
     const loaded = loadedSrc === src;
 
     const setImageRef = (image: HTMLImageElement | null) => {

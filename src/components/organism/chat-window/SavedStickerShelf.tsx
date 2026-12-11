@@ -2,17 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { loadSavedStickerPacks } from "@/lib/stickerPackClient";
-import type { StickerPack } from "@/lib/stickerPacks";
+import { getCachedSavedStickerPacks, loadSavedStickerPacks } from "@/lib/stickerPackClient";
+import { STICKER_PREVIEW_PAGE_SIZE as PAGE_SIZE, type StickerPack } from "@/lib/stickerPacks";
 import PackStickerPreview from "./PackStickerPreview";
-
-const PAGE_SIZE = 12;
 
 export default function SavedStickerShelf({ refresh, onSticker }: {
     refresh: number;
     onSticker: (token: string) => void;
 }) {
-    const [packs, setPacks] = useState<StickerPack[]>([]);
+    const [packs, setPacks] = useState<StickerPack[]>(() => getCachedSavedStickerPacks() ?? []);
     const [selection, setSelection] = useState({ id: "", page: 0 });
 
     useEffect(() => {

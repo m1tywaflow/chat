@@ -8,7 +8,7 @@ import { ArrowUpRight, Compass, Smile, Sticker, X } from "lucide-react";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { STARTER_STICKERS } from "@/lib/stickers";
 import SavedStickerShelf from "./SavedStickerShelf";
-import { invalidateSavedStickerPacks, loadSavedStickerPacks } from "@/lib/stickerPackClient";
+import { invalidateSavedStickerPacks, preloadStickerPreviews } from "@/lib/stickerPackClient";
 import "./EmojiPanel.css";
 import { StickerPanelHost } from "./ChatStickerLayout";
 
@@ -45,7 +45,7 @@ export default function EmojiPanel({
     }, [onClose]);
 
     useEffect(() => {
-        void loadSavedStickerPacks().catch(() => {});
+        void preloadStickerPreviews().catch(() => {});
     }, []);
 
     if (!host) return null;
