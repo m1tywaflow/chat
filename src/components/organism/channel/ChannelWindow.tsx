@@ -52,6 +52,7 @@ import { useConversationUnread } from "@/hooks/useConversationUnread";
 import { isCustomEmojiUrl, CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { votePoll } from "@/lib/polls";
 import { disintegrate } from "@/lib/disintegrate";
+import { preloadImage } from "@/lib/imagePreload";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
@@ -804,6 +805,25 @@ export default function ChannelWindow({
   }, [channel, channelId]);
 
   const displayPosts = postsChannelId === channelId ? posts : EMPTY_POSTS;
+  const isChannelReady = channel?.id === channelId;
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root || !isWindowVisible || !isChannelReady || !displayPosts.length) return;
+
+    const observer = new IntersectionObserver((entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        preloadImage(target.getAttribute("src"));
+        observer.unobserve(target);
+      }
+    }, { root, rootMargin: "1600px 0px" });
+
+    root.querySelectorAll("img[data-channel-photo-preview]").forEach((image) => {
+      observer.observe(image);
+    });
+    return () => observer.disconnect();
+  }, [displayPosts, isChannelReady, isWindowVisible]);
 
   const selectableIds = useMemo(
     () => (isOwner ? displayPosts.map((p) => p.id) : []),

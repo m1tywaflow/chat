@@ -22,6 +22,7 @@ import {
 import { ChannelPost } from "@/types/channel";
 import { CUSTOM_EMOJIS, isCustomEmojiUrl } from "@/lib/customEmoji";
 import { decoSrc, videoPoster } from "@/lib/cdn";
+import { isImagePreloaded } from "@/lib/imagePreload";
 import { extractFirstUrl } from "@/lib/links";
 import ForwardedFrom from "@/components/atoms/ForwardedFrom";
 import LinkPreview from "../chat-window/LinkPreview";
@@ -67,14 +68,16 @@ const PostImage = memo(function PostImage({
     roundedTop: boolean;
     onOpen: (url: string) => void;
 }) {
-    const [loaded, setLoaded] = useState(false);
-    const [settled, setSettled] = useState(false);
+    const src = decoSrc(url, POST_IMAGE_WIDTH);
+    const [isWarm] = useState(() => isImagePreloaded(src));
+    const [loaded, setLoaded] = useState(isWarm);
+    const [settled, setSettled] = useState(isWarm);
 
     useEffect(() => {
-        if (!loaded) return;
+        if (!loaded || settled) return;
         const timer = setTimeout(() => setSettled(true), FADE_MS);
         return () => clearTimeout(timer);
-    }, [loaded]);
+    }, [loaded, settled]);
 
     const imgRef = useCallback((el: HTMLImageElement | null) => {
         if (el && el.complete && el.naturalWidth > 0) setLoaded(true);
@@ -102,10 +105,11 @@ const PostImage = memo(function PostImage({
             )}
             <img
                 ref={imgRef}
-                src={decoSrc(url, POST_IMAGE_WIDTH)}
+                src={src}
+                data-channel-photo-preview
                 alt="post"
                 decoding="async"
-                loading={priority ? "eager" : "lazy"}
+                loading={priority || isWarm ? "eager" : "lazy"}
                 fetchPriority={priority ? "high" : "auto"}
                 draggable={false}
                 onLoad={() => setLoaded(true)}
@@ -622,6 +626,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
                     />
                 ) : (
                     <PostImage
+                        key={p.imageUrl}
                         url={p.imageUrl}
                         width={mediaWidth}
                         height={mediaHeight}
