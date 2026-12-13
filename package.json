@@ -1,6 +1,6 @@
 {
   "name": "chatik",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -64,6 +64,8 @@
     "files": [
       ".next/**/*",
       "!.next/cache/**/*",
+      "!.next/dev/**/*",
+      "!.next/chatik-skill-qa/**/*",
       "public/**/*",
       "electron/**/*",
       "package.json",
