@@ -1,26 +1,38 @@
 import Image from "next/image";
 
+const releasesUrl = "https://github.com/m1tywaflow/chat/releases/latest";
+
+type GitHubRelease = {
+  tag_name?: string;
+  assets?: { name: string; browser_download_url: string }[];
+};
+
 async function getLatestRelease() {
-  const res = await fetch(
-    "https://api.github.com/repos/m1tywaflow/chat/releases/latest",
-    {
-      next: { revalidate: 3600 },
-      headers: process.env.GITHUB_TOKEN
-        ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
-        : {},
-    }
-  );
+  try {
+    const res = await fetch(
+      "https://api.github.com/repos/m1tywaflow/chat/releases/latest",
+      {
+        cache: "no-store",
+        headers: process.env.GITHUB_TOKEN
+          ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
+          : {},
+      },
+    );
+    if (!res.ok) return null;
 
-  if (!res.ok) return null;
+    const data: GitHubRelease = await res.json();
+    const installer = data.assets?.find((asset) =>
+      asset.name.toLowerCase().endsWith(".exe"),
+    );
+    if (!data.tag_name || !installer?.browser_download_url) return null;
 
-  const data = await res.json();
-  const asset = data.assets?.find((a: any) => a.name.endsWith(".exe"));
-
-  return {
-    version: data.tag_name?.replace(/^v/, "") ?? null,
-    downloadUrl: asset?.browser_download_url ?? null,
-    fileName: asset?.name ?? null,
-  };
+    return {
+      version: data.tag_name.replace(/^v/, ""),
+      downloadUrl: installer.browser_download_url,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export default async function DownloadPage() {
@@ -82,9 +94,12 @@ export default async function DownloadPage() {
             </div>
           </div>
         ) : (
-          <p className="mt-8 text-sm text-red-400">
-            Failed to retrieve the latest version.
-          </p>
+          <a
+            href={releasesUrl}
+            className="mt-8 text-sm text-violet-300 underline underline-offset-4 hover:text-violet-200"
+          >
+            View the latest release on GitHub
+          </a>
         )}
       </div>
     </main>

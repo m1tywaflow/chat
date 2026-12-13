@@ -236,6 +236,7 @@ export default function SettingsPage() {
           <section className="mt-5 grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-4">
             <Link
               href="/download"
+              prefetch={false}
               className="group flex items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2.5 text-[14px] text-white/85 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-violet-400"
             >
               <Download

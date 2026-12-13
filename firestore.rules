@@ -583,6 +583,8 @@ service cloud.firestore {
           'authorId',
           'text',
           'imageUrl',
+          'imageWidth',
+          'imageHeight',
           'voiceUrl',
           'duration',
           'waveform',
@@ -612,6 +614,10 @@ service cloud.firestore {
           data.get('imageUrl', null) == null
           || data.get('imageUrl', null) is string
         )
+        && (data.get('imageWidth', null) == null
+          || (data.imageWidth is number && data.imageWidth > 0))
+        && (data.get('imageHeight', null) == null
+          || (data.imageHeight is number && data.imageHeight > 0))
         && validVoice(data)
         && validForwardedFrom(data)
         && (

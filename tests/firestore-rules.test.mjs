@@ -195,6 +195,17 @@ rulesTest("channel comments and viewer records stay within their authorized oper
     authorId: ownerId, text: "Post", createdAt: serverTimestamp(),
     reactions: {}, commentCount: 0, views: 0,
   });
+  const photo = doc(ownerChannel, "posts", "photo");
+  const photoUrl = "https://example.com/channel-photo.jpg";
+  await setDoc(photo, {
+    authorId: ownerId, text: "", createdAt: serverTimestamp(),
+    imageUrl: photoUrl, imageWidth: 800, imageHeight: 600,
+    reactions: {}, commentCount: 0, views: 0,
+  });
+  const publishedPhoto = await getDocFromServer(doc(memberChannel, "posts", photo.id));
+  assert.equal(publishedPhoto.data()?.imageUrl, photoUrl);
+  assert.equal(publishedPhoto.data()?.imageWidth, 800);
+  assert.equal(publishedPhoto.data()?.imageHeight, 600);
 
   let batch = writeBatch(member);
   batch.set(doc(memberChannel, "subscribers", memberId), { uid: memberId, subscribedAt: serverTimestamp() });
