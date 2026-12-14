@@ -7,7 +7,7 @@ import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Download, Loader2, LogOut } from "lucide-react";
+import { ArrowLeft, ChevronRight, Check, Download, LifeBuoy, Loader2, LogOut } from "lucide-react";
 import ThemePicker from "@/components/molecules/theme-picker/ThemePicker";
 import Link from "next/link";
 
@@ -256,6 +256,15 @@ export default function SettingsPage() {
               />
               Log out
             </button>
+
+            <Link
+              href="/support"
+              className="group col-span-2 flex items-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2.5 text-[14px] text-white/85 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-violet-400"
+            >
+              <LifeBuoy size={16} aria-hidden="true" className="text-white/45 group-hover:text-violet-300" />
+              Support Centre
+              <ChevronRight size={16} aria-hidden="true" className="ml-auto text-white/45" />
+            </Link>
           </section>
         </div>
       </div>

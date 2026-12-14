@@ -164,6 +164,14 @@ export default function LoginPage() {
             Register
           </Link>
         </p>
+        <p className="mt-3 text-center text-[13px]">
+          <Link
+            href="/support"
+            className="rounded-sm font-medium text-violet-300 transition-colors hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          >
+            Need help?
+          </Link>
+        </p>
       </div>
     </main>
   );
