@@ -1910,6 +1910,7 @@ import { useCallStore } from "@/store/call-store";
 import { disintegrate } from "@/lib/disintegrate";
 import { getSavedChatId, SAVED_CHAT_TITLE } from "@/lib/savedChat";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
+import { useGalleryMessageJump, type GalleryMessageJump } from "@/hooks/useGalleryMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { useUser } from "@/hooks/useUser";
@@ -2324,6 +2325,7 @@ interface ChatHeaderProps {
   hasWallpaper: boolean;
   onOpenProfile: () => void;
   onSearch: () => void;
+  onGoToMessage: GalleryMessageJump;
   onCall: (type: "audio" | "video") => void;
   onPickWallpaper: () => void;
   onRemoveWallpaper: () => void;
@@ -2338,6 +2340,7 @@ const ChatHeader = memo(function ChatHeader({
   hasWallpaper,
   onOpenProfile,
   onSearch,
+  onGoToMessage,
   onCall,
   onPickWallpaper,
   onRemoveWallpaper,
@@ -2506,7 +2509,7 @@ const ChatHeader = memo(function ChatHeader({
             <MoreVertical size={16} />
           </button>
           {galleryOpen && (
-            <MediaGallery chatId={chatId} onClose={() => setGalleryOpen(false)} />
+            <MediaGallery chatId={chatId} onGoToMessage={onGoToMessage} onClose={() => setGalleryOpen(false)} />
           )}
           {menuOpen && (
             <div className="msg-ctx-menu absolute right-0 top-10 w-48 rounded-xl bg-[#0d0b17] border border-white/[0.08] shadow-xl shadow-black/40 overflow-hidden z-50">
@@ -3141,6 +3144,16 @@ export default function ChatWindow() {
     }, 1500);
   }, []);
 
+  const goToGalleryMessage = useGalleryMessageJump({
+    scope: chatId,
+    idPrefix: "msg-",
+    rootRef: chatScrollRef,
+    timelineRef: messagesRef,
+    loadingRef: olderRequestRef,
+    loadOlderRef,
+    reveal: scrollToMessage,
+  });
+
   const submitEdit = useCallback(
     async (id: string, newText: string) => {
       if (!chatId) return;
@@ -3713,6 +3726,7 @@ export default function ChatWindow() {
               hasWallpaper={Boolean(wallpaper?.url)}
               onOpenProfile={() => openProfile()}
               onSearch={openSearch}
+              onGoToMessage={goToGalleryMessage}
               onCall={handleStartCall}
               onPickWallpaper={pickWallpaper}
               onRemoveWallpaper={removeWallpaper}

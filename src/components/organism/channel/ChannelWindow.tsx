@@ -54,6 +54,7 @@ import { votePoll } from "@/lib/polls";
 import { disintegrate } from "@/lib/disintegrate";
 import { preloadImage } from "@/lib/imagePreload";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
+import { useGalleryMessageJump } from "@/hooks/useGalleryMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { doc } from "firebase/firestore";
@@ -1114,6 +1115,16 @@ export default function ChannelWindow({
     setTimeout(() => el.classList.remove("highlight-flash"), 1500);
   }, []);
 
+  const goToGalleryMessage = useGalleryMessageJump({
+    scope: channelId,
+    idPrefix: "channel-post-",
+    rootRef: scrollContainerRef,
+    timelineRef: postsRef,
+    loadingRef: olderRequestRef,
+    loadOlderRef,
+    reveal: scrollToPost,
+  });
+
   function buildForwardPayload(post: ChannelPost) {
     return {
       text: post.text || "",
@@ -1460,6 +1471,7 @@ export default function ChannelWindow({
           isOwner={isOwner}
           isSub={isSubscribed}
           onClose={() => setInfoModalOpen(false)}
+          onGoToMessage={goToGalleryMessage}
           onToggleSub={() => {
             toggleSub();
             setInfoModalOpen(false);

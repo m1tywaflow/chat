@@ -18,6 +18,7 @@ import {
 import { isOnline, formatLastSeen } from "@/lib/formatLastSeen";
 import { usePresenceTime } from "@/hooks/usePresenceStatus";
 import { useUsers } from "@/hooks/useUser";
+import type { GalleryMessageJump } from "@/hooks/useGalleryMessageJump";
 import {
   X,
   Users,
@@ -44,6 +45,7 @@ interface Props {
   groupId: string;
   myUid: string | null;
   onClose: () => void;
+  onGoToMessage: GalleryMessageJump;
 }
 
 interface MemberRow {
@@ -161,7 +163,7 @@ function ConfirmMini({
 
 const MENU_WIDTH = 170;
 
-export default function GroupModal({ groupId, myUid, onClose }: Props) {
+export default function GroupModal({ groupId, myUid, onClose, onGoToMessage }: Props) {
   const group = useGroupStore((s) => s.groups.find((g) => g.id === groupId));
 
 
@@ -1173,7 +1175,15 @@ export default function GroupModal({ groupId, myUid, onClose }: Props) {
         )}
 
       {showMedia && (
-        <MediaGallery groupId={groupId} onClose={() => setShowMedia(false)} />
+        <MediaGallery
+          groupId={groupId}
+          onClose={() => setShowMedia(false)}
+          onGoToMessage={async (id, signal) => {
+            const found = await onGoToMessage(id, signal);
+            if (found) onClose();
+            return found;
+          }}
+        />
       )}
 
       {zoomUrl && (

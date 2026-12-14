@@ -8,6 +8,7 @@ import {
   updateChannelInfo,
 } from "@/lib/firestore/channels";
 import MediaGallery from "../media-gallery/MediaGallery";
+import type { GalleryMessageJump } from "@/hooks/useGalleryMessageJump";
 import {
   Megaphone,
   X,
@@ -91,6 +92,7 @@ export default function ChannelInfoModal({
   onClose,
   onToggleSub,
   onRequestDelete,
+  onGoToMessage,
 }: {
   channel: Channel;
   isOwner: boolean;
@@ -98,6 +100,7 @@ export default function ChannelInfoModal({
   onClose: () => void;
   onToggleSub: () => void;
   onRequestDelete: () => void;
+  onGoToMessage: GalleryMessageJump;
 }) {
   const [view, setView] = useState<"info" | "subscribers" | "settings">("info");
   const [subscribers, setSubscribers] = useState<SubscriberRow[]>([]);
@@ -591,6 +594,11 @@ export default function ChannelInfoModal({
         <MediaGallery
           channelId={channel.id}
           onClose={() => setShowMedia(false)}
+          onGoToMessage={async (id, signal) => {
+            const found = await onGoToMessage(id, signal);
+            if (found) onClose();
+            return found;
+          }}
         />
       )}
     </>

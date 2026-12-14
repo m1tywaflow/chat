@@ -65,6 +65,7 @@ import {
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
 import { canMarkConversationRead, useConversationUnread } from "@/hooks/useConversationUnread";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
+import { useGalleryMessageJump } from "@/hooks/useGalleryMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
@@ -896,6 +897,16 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     setTimeout(() => target.classList.remove("highlight-flash"), 1500);
   }, []);
 
+  const goToGalleryMessage = useGalleryMessageJump({
+    scope: groupId,
+    idPrefix: "gmsg-",
+    rootRef: chatScrollRef,
+    timelineRef: messagesRef,
+    loadingRef: isLoadingOlderRef,
+    loadOlderRef,
+    reveal: scrollToMessage,
+  });
+
   const openLightbox = useCallback((url: string) => {
     lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
     setLightboxUrl(url);
@@ -1722,6 +1733,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
             groupId={groupId}
             myUid={myUid}
             onClose={() => setShowGroupInfo(false)}
+            onGoToMessage={goToGalleryMessage}
           />
         )}
 
