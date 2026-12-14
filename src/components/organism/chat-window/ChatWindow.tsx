@@ -1854,7 +1854,7 @@ import { createPortal } from "react-dom";
 import { usePresenceStatus } from "@/hooks/usePresenceStatus";
 import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
-  reconcilePendingMessages, restoreTimelineAnchor, type TimelineAnchor,
+  restoreTimelineAnchor, type TimelineAnchor,
 } from "@/lib/conversationTimeline";
 import { useChatStore } from "@/store/chat-store";
 import {
@@ -1919,6 +1919,7 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
+import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import ChatStickerLayout from "./ChatStickerLayout";
 import GroupSearchBar from "../group/GroupSearchBar";
 import GroupWallpaper, {
@@ -1957,7 +1958,6 @@ const SCROLL_KEYS = [
   "End",
   " ",
 ];
-const EMPTY_LIST: any[] = [];
 const EMPTY_PINS: PinnedItem[] = [];
 
 interface MsgMenuState {
@@ -2010,10 +2010,6 @@ function isTypingTarget(target: EventTarget | null) {
 
 function isBlobUrl(url: unknown): url is string {
   return typeof url === "string" && url.startsWith("blob:");
-}
-
-function revokeBlob(message: { imageUrl?: unknown }) {
-  if (isBlobUrl(message.imageUrl)) URL.revokeObjectURL(message.imageUrl);
 }
 
 function buildPinText(m: any): string {
@@ -2570,8 +2566,11 @@ export default function ChatWindow() {
 
   const [messages, setMessages] = useState<any[]>([]);
   const [messageScope, setMessageScope] = useState<string | null>(null);
-  const [pendingMessages, setPendingMessages] = useState<any[]>(EMPTY_LIST);
   const [myUid, setMyUid] = useState<string | null>(null);
+  const outbox = usePersonalOutbox((state) => state.messages);
+  const pendingMessages = useMemo(() => outbox.filter(
+    (message) => message.chatId === chatId && message.senderId === myUid
+  ), [outbox, chatId, myUid]);
   const [isTyping, setIsTyping] = useState(false);
   const [replyMessage, setReplyMessage] = useState<any | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -2618,7 +2617,6 @@ export default function ChatWindow() {
   const composerRef = useRef<ComposerHandle | null>(null);
 
   const messagesRef = useRef<any[]>([]);
-  const pendingRef = useRef<any[]>(EMPTY_LIST);
   const isNearBottom = useRef(true);
   const unreadComputedForChat = useRef<string | null>(null);
   const activeChatIdRef = useRef<string | null>(chatId);
@@ -2655,26 +2653,18 @@ export default function ChatWindow() {
     callCtxRef.current = { isSaved, myUid, chatId, otherUser, myProfile };
   });
 
-  const commitPending = useCallback((next: any[]) => {
-    pendingRef.current = next;
-    setPendingMessages(next);
-  }, []);
-
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setMyUid(u?.uid || null));
   }, []);
 
   useEffect(() => {
     return () => {
-      pendingRef.current.forEach(revokeBlob);
       if (copiedIdTimeoutRef.current) clearTimeout(copiedIdTimeoutRef.current);
       if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
     };
   }, []);
 
   useLayoutEffect(() => {
-    pendingRef.current.forEach(revokeBlob);
-    commitPending(EMPTY_LIST);
     setMessages([]);
     setMessageScope(null);
     setProfileOpen(false);
@@ -2703,7 +2693,7 @@ export default function ChatWindow() {
     reachedStartRef.current = false;
     readReceiptIdsRef.current = new Set();
     preserveScrollRef.current = null;
-  }, [chatId, store, commitPending]);
+  }, [chatId, store]);
 
   useEffect(() => {
     if (!chatId || !myUid) return;
@@ -2757,13 +2747,6 @@ export default function ChatWindow() {
         setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
         setMessageScope(`${chatId}:${myUid}`);
 
-        if (pendingRef.current.length) {
-          const { matched, rest } = reconcilePendingMessages(pendingRef.current, nextIds);
-          if (matched.length) {
-            matched.forEach(revokeBlob);
-            commitPending(rest);
-          }
-        }
       },
       undefined,
       (error) => {
@@ -2773,7 +2756,7 @@ export default function ChatWindow() {
       }
     );
     return () => unsub();
-  }, [chatId, myUid, commitPending]);
+  }, [chatId, myUid]);
 
   const messagesAreCurrent = messageScope !== null && messageScope === `${chatId}:${myUid}`;
   useConversationUnread(
@@ -2994,63 +2977,71 @@ export default function ChatWindow() {
   const { isDragging: isDraggingFile, handlers: dropHandlers } =
     useFileDrop(handleDropFile);
 
-  const handleSend = useCallback(
-    async ({ text, file, previewUrl, isVideo: wasVideo }: SendPayload) => {
-      if (!chatId || !myUid) return;
-      const currentReply = replyMessage;
+  const sendPending = useCallback(async (id: string, retry: boolean) => {
+    const outbox = usePersonalOutbox.getState();
+    const message = outbox.messages.find((entry) => entry.id === id);
+    if (!message || auth.currentUser?.uid !== message.senderId || message.sendFailed !== retry) return;
+    if (retry) outbox.update(id, { sendFailed: false });
 
-      const messageId = doc(collection(db, "chats", chatId, "messages")).id;
-      const optimisticMsg = {
-        id: messageId,
-        senderId: myUid,
-        text,
-        imageUrl: previewUrl || undefined,
-        isLocalVideo: wasVideo,
-        replyTo: currentReply
-          ? {
-            id: currentReply.id,
-            text: currentReply.text,
-            imageUrl: currentReply.imageUrl,
-          }
-          : null,
-        createdAt: new Date(),
-        readBy: [],
-        reactions: {},
-        pending: true,
-      };
-
-      commitPending([...pendingRef.current, optimisticMsg]);
-      setReplyMessage(null);
-      isNearBottom.current = true;
-      scrollIntentRef.current = "force";
-
-      try {
-        let upload: Awaited<ReturnType<typeof uploadToCloudinary>> | undefined;
-        if (file) upload = await uploadToCloudinary(file);
-        await sendMessage(
-          chatId,
-          myUid,
-          text,
-          currentReply,
-          upload?.url,
-          upload?.width,
-          upload?.height,
-          messageId
-        );
-      } catch (err) {
-        console.error("Send failed:", err);
-        if (activeChatIdRef.current === chatId) {
-          commitPending(pendingRef.current.filter((p) => p.id !== messageId));
-          if (auth.currentUser?.uid === myUid) {
-            if (text) composerRef.current?.restoreText(text);
-            if (file) composerRef.current?.restoreFile(file);
-          }
-        }
-        if (isBlobUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
+    try {
+      let upload = message.upload;
+      if (message.file && !upload) {
+        upload = await uploadToCloudinary(message.file);
+        if (!upload.url) throw new Error("Missing attachment URL");
+        outbox.update(id, { upload });
       }
-    },
-    [chatId, myUid, replyMessage, commitPending]
-  );
+      if (auth.currentUser?.uid !== message.senderId) return;
+      await sendMessage(
+        message.chatId,
+        message.senderId,
+        message.text,
+        message.replyTo,
+        upload?.url,
+        upload?.width,
+        upload?.height,
+        message.id,
+        retry,
+      );
+      outbox.remove(id);
+    } catch (error) {
+      console.error("Send failed:", error);
+      outbox.update(id, { sendFailed: true });
+    }
+  }, []);
+
+  const handleRetry = useCallback((id: string) => {
+    void sendPending(id, true);
+  }, [sendPending]);
+
+  const handleSend = useCallback(({ text, file, previewUrl, isVideo }: SendPayload) => {
+    if (!chatId || !myUid || auth.currentUser?.uid !== myUid) {
+      if (isBlobUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
+      return;
+    }
+    const id = doc(collection(db, "chats", chatId, "messages")).id;
+    usePersonalOutbox.getState().add({
+      id,
+      chatId,
+      senderId: myUid,
+      text,
+      file,
+      imageUrl: previewUrl ?? (file ? URL.createObjectURL(file) : undefined),
+      isLocalVideo: isVideo,
+      replyTo: replyMessage ? {
+        id: replyMessage.id,
+        text: replyMessage.text,
+        imageUrl: replyMessage.imageUrl,
+        senderId: replyMessage.senderId,
+      } : null,
+      createdAt: new Date(),
+      pending: true,
+      sendFailed: false,
+    });
+    setReplyMessage(null);
+    isNearBottom.current = true;
+    scrollIntentRef.current = "force";
+    void sendPending(id, false);
+  }, [chatId, myUid, replyMessage, sendPending]);
 
   const handleVoiceSend = useCallback(
     async (r: { audioUrl: string; duration: number; waveform: number[] }) => {
@@ -3374,8 +3365,10 @@ export default function ChatWindow() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const merged = pendingMessages.length
-      ? [...messages, ...pendingMessages]
+    const pendingIds = new Set(pendingMessages.map((message) => message.id));
+    // The local Firestore snapshot can contain the message before the write is acknowledged.
+    const merged = pendingIds.size
+      ? [...messages.filter((message) => !pendingIds.has(message.id)), ...pendingMessages]
       : messages;
     const all = merged.filter((m) => !m.deleted);
     const count = all.length;
@@ -3814,6 +3807,7 @@ export default function ChatWindow() {
                 animate={!!m.pending || freshIds.has(m.id)}
                 priority={row.priority}
                 onReply={handleReply}
+                onRetry={handleRetry}
                 onOpenPicker={openPicker}
                 onExpandPicker={expandPicker}
                 onOpenMenu={openMsgMenu}

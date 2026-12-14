@@ -347,6 +347,7 @@ export interface MessageRowProps {
     animate: boolean;
     priority?: boolean;
     onReply: (m: any) => void;
+    onRetry: (id: string) => void;
     onOpenPicker: (e: React.MouseEvent, id: string) => void;
     onExpandPicker: () => void;
     onOpenMenu: (e: React.MouseEvent, id: string, isMine: boolean) => void;
@@ -374,6 +375,7 @@ function sameMsg(a: any, b: any) {
         a.imageHeight === b.imageHeight &&
         a.voiceUrl === b.voiceUrl &&
         a.pending === b.pending &&
+        a.sendFailed === b.sendFailed &&
         a.isLocalVideo === b.isLocalVideo &&
         ts(a.createdAt) === ts(b.createdAt) &&
         (a.readBy?.length ?? 0) === (b.readBy?.length ?? 0) &&
@@ -409,6 +411,7 @@ const MessageRow = memo(function MessageRow({
     animate,
     priority,
     onReply,
+    onRetry,
     onOpenPicker,
     onExpandPicker,
     onOpenMenu,
@@ -454,14 +457,14 @@ const MessageRow = memo(function MessageRow({
         sharedUsername && linkUrl && !m.imageUrl && m.text?.trim() === linkUrl ? linkUrl : null;
 
     const bubbleClass = isStickerMsg
-        ? `leading-none ${m.pending ? "msg-bubble-pending" : ""}`
+        ? `leading-none ${m.pending && !m.sendFailed ? "msg-bubble-pending" : ""}`
         : `text-sm leading-relaxed overflow-hidden ${isMine
             ? `bg-gradient-to-r from-[#6b46f0] via-[#5b3df0] to-[#4028b0] text-white rounded-[18px] shadow-md shadow-[#5b3df0]/20 ${isLastInGroup ? "rounded-br-[6px]" : ""
             }`
             : `border border-white/[0.08] rounded-[18px] ${isLastInGroup ? "rounded-bl-[6px]" : ""
             }`
         } ${!m.text && m.imageUrl ? "p-1" : "px-4 py-2"} ${isPinned ? "ring-1 ring-[#7c5cff]/40" : ""
-        } ${m.pending ? "msg-bubble-pending" : ""}`;
+        } ${m.pending && !m.sendFailed ? "msg-bubble-pending" : ""}`;
 
     return (
         <div className={isFirstInGroup ? "pt-2.5" : "pt-0.5"}>
@@ -577,6 +580,7 @@ const MessageRow = memo(function MessageRow({
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}
+                                            failed={m.sendFailed}
                                             isMine={isMine}
                                             isRead={isRead}
                                             variant="inline"
@@ -598,6 +602,7 @@ const MessageRow = memo(function MessageRow({
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}
+                                            failed={m.sendFailed}
                                             isMine={isMine}
                                             isRead={isRead}
                                             variant="pill"
@@ -615,6 +620,7 @@ const MessageRow = memo(function MessageRow({
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}
+                                            failed={m.sendFailed}
                                             isMine={isMine}
                                             isRead={isRead}
                                             variant="pill"
@@ -681,6 +687,7 @@ const MessageRow = memo(function MessageRow({
                                                 <MessageMeta
                                                     time={time}
                                                     pending={m.pending}
+                                                    failed={m.sendFailed}
                                                     isMine={isMine}
                                                     isRead={isRead}
                                                     variant="inline"
@@ -711,6 +718,7 @@ const MessageRow = memo(function MessageRow({
                                         <MessageMeta
                                             time={time}
                                             pending={m.pending}
+                                            failed={m.sendFailed}
                                             isMine={isMine}
                                             isRead={isRead}
                                             variant="pill"
@@ -720,6 +728,19 @@ const MessageRow = memo(function MessageRow({
                             </>
                         )}
                     </div>
+
+                    {m.sendFailed && (
+                        <div className="mt-1 flex items-center justify-end gap-2 text-xs">
+                            <span role="status" className="text-red-500">Не отправлено</span>
+                            <button
+                                type="button"
+                                onClick={() => onRetry(m.id)}
+                                className="cursor-pointer rounded px-1 py-0.5 font-semibold text-violet-500 hover:underline focus-visible:outline-2 focus-visible:outline-violet-500"
+                            >
+                                Повторить
+                            </button>
+                        </div>
+                    )}
 
                     {hasReactions && (
                         <div

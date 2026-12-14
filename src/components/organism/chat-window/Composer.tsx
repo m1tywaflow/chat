@@ -551,8 +551,6 @@ import { MentionPicker, useMentionPicker, type MentionCandidate } from "./Mentio
 export interface ComposerHandle {
     attachFile: (file: File) => void;
     focus: () => void;
-    restoreText: (text: string) => void;
-    restoreFile: (file: File) => void;
 }
 
 export interface SendPayload {
@@ -803,15 +801,8 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
         () => ({
             attachFile: setFileForPreview,
             focus: () => inputRef.current?.focus(),
-            restoreText: (t) => {
-                if (textRef.current) return;
-                updateText(t);
-            },
-            restoreFile: (failedFile) => {
-                if (!previewUrlRef.current) setFileForPreview(failedFile);
-            },
         }),
-        [setFileForPreview, updateText]
+        [setFileForPreview]
     );
 
     useLayoutEffect(() => {

@@ -223,16 +223,20 @@ function StatusTick({
 export function MessageMeta({
     time,
     pending,
+    failed,
     isMine,
     isRead,
     variant = "inline",
 }: {
     time: string;
     pending?: boolean;
+    failed?: boolean;
     isMine: boolean;
     isRead: boolean;
     variant?: "inline" | "pill";
 }) {
+    if (failed) return null;
+
     const content = (
         <span
             className={`inline-flex items-center gap-1 leading-none tabular-nums select-none whitespace-nowrap text-[11px] ${variant === "pill" ? "text-white/90" : ""

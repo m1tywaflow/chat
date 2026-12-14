@@ -115,7 +115,8 @@ export async function sendMessage(
   imageUrl?: string,
   imageWidth?: number | null,
   imageHeight?: number | null,
-  messageId?: string
+  messageId?: string,
+  retry = false
 ) {
   if (!chatId || !myUid || (!text.trim() && !imageUrl)) return;
 
@@ -131,8 +132,7 @@ export async function sendMessage(
   const chatRef = doc(db, "chats", chatId);
   const messages = collection(chatRef, "messages");
   const docRef = messageId ? doc(messages, messageId) : doc(messages);
-  const batch = writeBatch(db);
-  batch.set(docRef, {
+  const messageData = {
     senderId: myUid,
     text: text.trim(),
     imageUrl: imageUrl || null,
@@ -148,7 +148,7 @@ export async function sendMessage(
           imageUrl: replyTo.imageUrl || null,
         }
       : null,
-  });
+  };
 
   const chatUpdate: Record<string, any> = {
     lastMessage: imageUrl && !text.trim() ? "📷 Photo" : text.trim(),
@@ -162,8 +162,19 @@ export async function sendMessage(
     }
   }
 
-  batch.update(chatRef, chatUpdate);
-  await batch.commit();
+  if (retry && messageId) {
+    await runTransaction(db, async (transaction) => {
+      // Reusing the ID prevents a second row and a second unread increment.
+      if ((await transaction.get(docRef)).exists()) return;
+      transaction.set(docRef, messageData);
+      transaction.update(chatRef, chatUpdate);
+    });
+  } else {
+    const batch = writeBatch(db);
+    batch.set(docRef, messageData);
+    batch.update(chatRef, chatUpdate);
+    await batch.commit();
+  }
 
   return docRef.id;
 }
