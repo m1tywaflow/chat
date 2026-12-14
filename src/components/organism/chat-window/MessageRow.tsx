@@ -731,13 +731,13 @@ const MessageRow = memo(function MessageRow({
 
                     {m.sendFailed && (
                         <div className="mt-1 flex items-center justify-end gap-2 text-xs">
-                            <span role="status" className="text-red-500">Не отправлено</span>
+                            <span role="status" className="text-red-500">Not sent</span>
                             <button
                                 type="button"
                                 onClick={() => onRetry(m.id)}
                                 className="cursor-pointer rounded px-1 py-0.5 font-semibold text-violet-500 hover:underline focus-visible:outline-2 focus-visible:outline-violet-500"
                             >
-                                Повторить
+                                Retry
                             </button>
                         </div>
                     )}
