@@ -22,6 +22,7 @@ import {
   arrayRemove,
   writeBatch,
 } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
@@ -544,11 +545,15 @@ export async function deleteChannel(channelId: string) {
   if (!channelId) return;
 
   const channelRef = doc(db, "channels", channelId);
-  const [postsSnap, subscribersSnap] = await Promise.all([
+  const [postsSnap, subscribersSnap, activityRefs] = await Promise.all([
     getDocs(collection(channelRef, "posts")),
     getDocs(collection(channelRef, "subscribers")),
+    getDocs(collection(channelRef, "commentActivity")).then((snap) => snap.docs.map((item) => item.ref)).catch((error) => {
+      if (error instanceof FirebaseError && error.code === "permission-denied") return [];
+      throw error;
+    }),
   ]);
-  const refs = [...subscribersSnap.docs.map((snap) => snap.ref)];
+  const refs = [...subscribersSnap.docs.map((snap) => snap.ref), ...activityRefs];
 
   for (const postSnap of postsSnap.docs) {
     const [commentsSnap, viewersSnap] = await Promise.all([
@@ -597,17 +602,31 @@ export async function createComment(
   const comments = collection(db, "channels", channelId, "posts", postId, "comments");
   const commentRef = commentId ? doc(comments, commentId) : doc(comments);
   const postRef = doc(db, "channels", channelId, "posts", postId);
-  const batch = writeBatch(db);
-  batch.set(commentRef, {
+  const activityRef = doc(db, "channels", channelId, "commentActivity", commentRef.id);
+  const comment = {
     authorId,
     text,
     imageUrl: imageUrl || null,
     createdAt: serverTimestamp(),
     replyTo: replyTo || null,
     reactions: {},
-  });
-  batch.update(postRef, { commentCount: increment(1) });
-  await batch.commit();
+  };
+
+  function commit(includeActivity: boolean) {
+    const batch = writeBatch(db);
+    batch.set(commentRef, comment);
+    batch.update(postRef, { commentCount: increment(1) });
+    if (includeActivity) batch.set(activityRef, { postId, authorId, createdAt: serverTimestamp() });
+    return batch.commit();
+  }
+
+  try {
+    await commit(true);
+  } catch (error) {
+    if (!(error instanceof FirebaseError) || error.code !== "permission-denied") throw error;
+    // Continue accepting comments if the app reaches a backend with the previous rules.
+    await commit(false);
+  }
 }
 
 export async function deleteComment(
@@ -625,10 +644,18 @@ export async function deleteComment(
     commentId
   );
   const postRef = doc(db, "channels", channelId, "posts", postId);
+  const activityRef = doc(db, "channels", channelId, "commentActivity", commentId);
+  let activityExists = false;
+  try {
+    activityExists = (await getDoc(activityRef)).exists();
+  } catch (error) {
+    if (!(error instanceof FirebaseError) || error.code !== "permission-denied") throw error;
+  }
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(commentRef);
     if (!snap.exists()) return;
     tx.delete(commentRef);
+    if (activityExists) tx.delete(activityRef);
     tx.update(postRef, { commentCount: increment(-1) });
   });
 }

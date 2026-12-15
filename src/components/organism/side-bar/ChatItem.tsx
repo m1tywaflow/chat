@@ -328,6 +328,7 @@ function ChatItem({ chat, pinned }: Props) {
           {!isSaved && <UnreadMentionBadge count={chat.unreadMentionCount} />}
           {!isSaved && !!chat.unreadCount && (
             <span
+              aria-label={`${chat.unreadCount} unread`}
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"
               style={{
                 background: isActive ? "rgba(255,255,255,0.25)" : "#7c3aed",

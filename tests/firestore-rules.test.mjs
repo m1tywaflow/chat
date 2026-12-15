@@ -77,6 +77,24 @@ rulesTest("archive membership stays private and changes independently for each c
   assert.deepEqual((await getDocFromServer(archive(owner))).data().keys, [keys[0], keys[2]]);
 });
 
+rulesTest("conversation notification modes are private and independent", async () => {
+  const settings = (db) => doc(db, "users", ownerId, "settings", "notifications");
+  await setDoc(settings(owner), { group: { same: "muted", second: "all" } }, { merge: true });
+  await setDoc(settings(owner), { channel: { same: "mentions" } }, { merge: true });
+  await setDoc(settings(owner), { chat: { same: "muted" } }, { merge: true });
+  await setDoc(settings(owner), { group: { second: "mentions" } }, { merge: true });
+  assert.deepEqual((await getDocFromServer(settings(owner))).data(), {
+    group: { same: "muted", second: "mentions" },
+    channel: { same: "mentions" },
+    chat: { same: "muted" },
+  });
+  for (const other of [member, guest]) {
+    await denied(getDocFromServer(settings(other)));
+    await denied(setDoc(settings(other), { group: {} }));
+    await denied(deleteDoc(settings(other)));
+  }
+});
+
 rulesTest("presence writes belong to the profile owner and use a server timestamp", async () => {
   const uid = `presence-${runId}`;
   const ownerClient = client(uid);
@@ -221,6 +239,21 @@ rulesTest("channel comments and viewer records stay within their authorized oper
   await denied(updateDoc(doc(outsider, "channels", channelId, "posts", "post", "comments", "comment"), {
     text: "changed",
   }));
+  const activity = doc(memberChannel, "commentActivity", "notified-comment");
+  const activityData = { postId: memberPost.id, authorId: memberId, createdAt: serverTimestamp() };
+  await denied(setDoc(activity, activityData));
+  await denied(setDoc(doc(memberChannel, "commentActivity", comment.id), activityData));
+  batch = writeBatch(member);
+  batch.set(doc(memberPost, "comments", activity.id), {
+    authorId: memberId, text: "Notified reply", createdAt: serverTimestamp(), reactions: {},
+  });
+  batch.update(memberPost, { commentCount: increment(1) });
+  batch.set(activity, activityData);
+  await batch.commit();
+  assert.equal((await getDocFromServer(activity)).data().postId, memberPost.id);
+  await denied(getDocFromServer(doc(outsider, "channels", channelId, "commentActivity", activity.id)));
+  await denied(deleteDoc(doc(outsider, "channels", channelId, "commentActivity", activity.id)));
+  await deleteDoc(activity);
   await updateDoc(comment, { "reactions.heart": arrayUnion(memberId) });
   await denied(updateDoc(memberPost, { views: increment(1) }));
 

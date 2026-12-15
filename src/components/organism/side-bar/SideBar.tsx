@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useChatStore } from "@/store/chat-store";
 import { useChannelStore } from "@/store/channel-store";
 import { useGroupStore } from "@/store/group-store";
@@ -9,6 +9,7 @@ import { useConversationArchive } from "@/hooks/useConversationArchive";
 import { conversationKey, mergePinOrder, partitionConversations } from "@/lib/conversationArchive";
 import {
   subscribeToUserChats,
+  type IncomingPersonalMessage,
   createOrGetChat,
   togglePinChat,
   markChatAsRead,
@@ -39,6 +40,11 @@ import type { User } from "@/types/user";
 import { Channel } from "@/types/channel";
 import { Group } from "@/types/group";
 import ChatItem from "./ChatItem";
+import {
+  ConversationNotificationBanner, ConversationNotifications, openNotificationDestination, useConversationAlerts,
+} from "./ConversationNotifications";
+import NotificationSubmenu from "./NotificationSubmenu";
+import { useNotificationModes } from "./useNotificationModes";
 import ChannelItem from "../channel/ChannelItem";
 import GroupItem from "../group/groupItem";
 import ArchiveRow from "./ArchiveRow";
@@ -113,6 +119,8 @@ export default function SideBar() {
   const { firebaseUser } = useCurrentUser();
   const uid = firebaseUser?.uid;
   const archive = useConversationArchive(uid);
+  const notifications = useNotificationModes(uid);
+  const { alert, show, dismiss } = useConversationAlerts(uid);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const { mode, customTheme } = useThemeStore();
 
@@ -167,6 +175,15 @@ export default function SideBar() {
     });
   }, [firebaseUser]);
 
+  const onPersonalMessage = useEffectEvent((payload: IncomingPersonalMessage) => {
+    if (!uid || !notifications.loaded || notifications.getMode("chat", payload.chatId) === "muted" ||
+        canMarkConversationRead("chat", payload.chatId, uid)) return;
+    show({
+      kind: "chat", id: payload.chatId,
+      title: payload.senderName, body: payload.text, avatar: payload.senderAvatar,
+    });
+  });
+
   useEffect(() => {
     if (!firebaseUser) return;
     const unsub = subscribeToUserChats(
@@ -175,18 +192,7 @@ export default function SideBar() {
         setChats(nextChats);
         setChatsLoadedFor(firebaseUser.uid);
       },
-      (payload) => {
-        if (canMarkConversationRead("chat", payload.chatId, firebaseUser.uid)) {
-          return;
-        }
-
-        window.electronAPI?.notifyNewMessage({
-          title: payload.senderName,
-          body: payload.text,
-          chatId: payload.chatId,
-          avatar: payload.senderAvatar,
-        });
-      }
+      (payload) => onPersonalMessage(payload)
     );
     return unsub;
   }, [firebaseUser, setChats]);
@@ -316,9 +322,7 @@ export default function SideBar() {
   }, [channelMenuOpen]);
 
   useEffect(() => {
-    return window.electronAPI?.onOpenChat((chatId) => {
-      openConversation("chat", chatId);
-    });
+    return window.electronAPI?.onOpenChat(openNotificationDestination);
   }, []);
 
   async function openChat(otherUid: string) {
@@ -1034,9 +1038,18 @@ export default function SideBar() {
         />
       )}
 
+      {uid && notifications.loaded && userDocLoadedFor === uid && (
+        <ConversationNotifications key={uid} uid={uid} username={myUsername}
+          groups={groups} channels={channelsLoadedFor === uid ? myChannels : []} getMode={notifications.getMode} onAlert={show} />
+      )}
+      {alert && notifications.getMode(alert.kind, alert.id) !== "muted" && (
+        <ConversationNotificationBanner alert={alert} onDismiss={dismiss} />
+      )}
+
       {ctxMenu && (
         <div
           ref={ctxRef}
+          data-conversation-menu
           style={{
             position: "fixed",
             top: ctxMenu.y,
@@ -1050,6 +1063,15 @@ export default function SideBar() {
           className="sb-pop min-w-[180px] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl border p-1"
           onClick={(e) => e.stopPropagation()}
         >
+          <NotificationSubmenu
+            key={ctxMenu.type + ":" + ctxMenu.id}
+            kind={ctxMenu.type}
+            mode={notifications.getMode(ctxMenu.type, ctxMenu.id)}
+            colors={{ background: popBg, border: popBorder, text: menuText, secondary: subText, accent: accentSoft }}
+            onSelect={(value) => notifications.save(ctxMenu.type, ctxMenu.id, value)}
+            error={notifications.saveError}
+            deviceOnly={notifications.deviceOnly}
+          />
           <button
             onClick={handlePin}
             className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer"

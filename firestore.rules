@@ -685,6 +685,10 @@ service cloud.firestore {
       match /settings/archive {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+
+      match /settings/notifications {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
     }
 
     match /chats/{chatId} {
@@ -739,6 +743,27 @@ service cloud.firestore {
           );
 
         allow update: if false;
+      }
+
+      match /commentActivity/{commentId} {
+        function validCommentActivity() {
+          let data = request.resource.data;
+          let comment = /databases/$(database)/documents/channels/$(channelId)/posts/$(data.postId)/comments/$(commentId);
+          return data.keys().hasOnly(['postId', 'authorId', 'createdAt'])
+            && data.postId is string
+            && data.authorId == request.auth.uid
+            && data.createdAt == request.time
+            && !exists(comment)
+            && getAfter(comment).data.authorId == request.auth.uid
+            && getAfter(comment).data.createdAt == request.time;
+        }
+
+        allow get, list: if signedIn()
+          && (isChannelOwner(channelId) || isChannelSubscriber(channelId, request.auth.uid));
+        allow create: if signedIn() && isChannelSubscriber(channelId, request.auth.uid)
+          && validCommentActivity();
+        allow delete: if signedIn()
+          && (isChannelOwner(channelId) || resource.data.authorId == request.auth.uid);
       }
 
       match /posts/{postId} {

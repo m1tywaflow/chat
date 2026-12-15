@@ -574,6 +574,7 @@ function GroupItem({
           {myUid && <UnreadMentionBadge count={group.unreadMentionCounts?.[myUid]} />}
           {unreadCount > 0 && (
             <span
+              aria-label={`${unreadCount} unread`}
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"
               style={{
                 background: active ? "rgba(255,255,255,0.25)" : "#7c3aed",

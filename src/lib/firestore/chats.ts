@@ -275,15 +275,17 @@ function sameChatRow(a: any, b: any) {
   );
 }
 
+export type IncomingPersonalMessage = {
+  chatId: string;
+  senderName: string;
+  senderAvatar?: string;
+  text: string;
+};
+
 export function subscribeToUserChats(
   myUid: string,
   cb: (c: any[]) => void,
-  onNewMessage?: (payload: {
-    chatId: string;
-    senderName: string;
-    senderAvatar?: string;
-    text: string;
-  }) => void
+  onNewMessage?: (payload: IncomingPersonalMessage) => void
 ) {
   if (!myUid) return () => {};
 
