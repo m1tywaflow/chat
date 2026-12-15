@@ -1,5 +1,8 @@
 "use client";
 
+import { Bell as ReminderBell } from "lucide-react";
+import { useReminderJump, useReminderMenu } from "../message-reminders/MessageReminders";
+
 import {
   memo,
   useCallback,
@@ -906,6 +909,8 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     loadOlderRef,
     reveal: scrollToMessage,
   });
+  const remind = useReminderMenu("group", groupId);
+  useReminderJump("group", groupId, !!group && messagesGroupId === groupId, goToGalleryMessage);
 
   const openLightbox = useCallback((url: string) => {
     lastFocusedElementRef.current = document.activeElement as HTMLElement | null;
@@ -1269,6 +1274,15 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
               >
                 <Forward size={14} className="text-zinc-500" />
                 Forward
+              </button>
+            )}
+            {remind && !currentMsgMenu.pending && (
+              <button type="button" className="ctx-item text-zinc-300" onClick={() => {
+                remind(currentMsgMenu.id);
+                setMsgMenu(null);
+              }}>
+                <ReminderBell size={14} className="text-zinc-500" />
+                Remind me
               </button>
             )}
             {currentMsgMenu.text && !currentIsPoll && (

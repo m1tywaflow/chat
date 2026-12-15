@@ -1,5 +1,8 @@
 "use client";
 
+import { Bell as ReminderBell } from "lucide-react";
+import { useReminderJump, useReminderMenu } from "../message-reminders/MessageReminders";
+
 import {
   memo,
   useCallback,
@@ -197,6 +200,7 @@ interface PostContextMenuProps {
   onForward: (post: ChannelPost) => void;
   onSelect: (postId: string) => void;
   onDelete: (postId: string) => void;
+  onRemind?: () => void;
 }
 
 const PostContextMenu = memo(function PostContextMenu({
@@ -211,6 +215,7 @@ const PostContextMenu = memo(function PostContextMenu({
   onForward,
   onSelect,
   onDelete,
+  onRemind,
 }: PostContextMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<MenuPos | null>(null);
@@ -283,6 +288,12 @@ const PostContextMenu = memo(function PostContextMenu({
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {onRemind && (
+        <button type="button" onClick={onRemind} className={MENU_ITEM_CLASS}>
+          <ReminderBell size={14} className="text-zinc-400" />
+          Remind me
+        </button>
+      )}
       {canEdit && (
         <button onClick={() => onEdit(post.id)} className={MENU_ITEM_CLASS}>
           <Pencil size={14} className="text-zinc-400" />
@@ -1124,6 +1135,8 @@ export default function ChannelWindow({
     loadOlderRef,
     reveal: scrollToPost,
   });
+  const remind = useReminderMenu("channel", channelId);
+  useReminderJump("channel", channelId, !!channel && isFeedVisible && postsChannelId === channelId, goToGalleryMessage);
 
   function buildForwardPayload(post: ChannelPost) {
     return {
@@ -1445,6 +1458,10 @@ export default function ChannelWindow({
           onForward={menuForward}
           onSelect={menuSelect}
           onDelete={menuDelete}
+          onRemind={remind ? () => {
+            remind(menuPost.id);
+            closePostMenu();
+          } : undefined}
         />
       )}
 

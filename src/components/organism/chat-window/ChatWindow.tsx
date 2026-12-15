@@ -1840,6 +1840,9 @@
 
 "use client";
 
+import { Bell as ReminderBell } from "lucide-react";
+import { useReminderJump, useReminderMenu } from "../message-reminders/MessageReminders";
+
 import {
   memo,
   useCallback,
@@ -2211,6 +2214,7 @@ interface MessageContextMenuProps {
   onSave: (m: any) => void;
   onSelect: (m: any) => void;
   onDelete: (m: any) => void;
+  onRemind?: () => void;
 }
 
 function MessageContextMenu({
@@ -2227,6 +2231,7 @@ function MessageContextMenu({
   onSave,
   onSelect,
   onDelete,
+  onRemind,
 }: MessageContextMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<MenuPos | null>(null);
@@ -2291,6 +2296,12 @@ function MessageContextMenu({
         <Forward size={14} className="text-zinc-500" />
         Forward
       </button>
+      {onRemind && (
+        <button type="button" className="ctx-item text-zinc-300" onClick={onRemind}>
+          <ReminderBell size={14} className="text-zinc-500" />
+          Remind me
+        </button>
+      )}
       {!isSaved && (
         <button className="ctx-item text-zinc-300" onClick={() => onSave(message)}>
           <Bookmark size={14} className="text-zinc-500" />
@@ -2594,7 +2605,8 @@ export default function ChatWindow() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
-  const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
+  const [loadedChatId, setLoadedChatId] = useState<string | null>(null);
+  const isInitialLoadComplete = !!chatId && loadedChatId === chatId;
 
   const { store, selectionMode } = useMessageSelection();
 
@@ -2691,7 +2703,7 @@ export default function ChatWindow() {
     scrollIntentRef.current = null;
     setHasMoreMessages(false);
     setIsLoadingOlder(false);
-    setIsInitialLoadComplete(false);
+    setLoadedChatId(null);
     olderRequestRef.current = null;
     reachedStartRef.current = false;
     readReceiptIdsRef.current = new Set();
@@ -2723,7 +2735,7 @@ export default function ChatWindow() {
         if (isFirstLoadForThisChat) {
           scrollIntentRef.current = "initial";
           unreadComputedForChat.current = chatId;
-          setIsInitialLoadComplete(true);
+          setLoadedChatId(chatId);
           const firstUnread = msgs.find(
             (m) => m.senderId !== myUid && !(m.readBy || []).includes(myUid)
           );
@@ -3153,6 +3165,8 @@ export default function ChatWindow() {
     loadOlderRef,
     reveal: scrollToMessage,
   });
+  const remind = useReminderMenu("chat", chatId);
+  useReminderJump("chat", chatId, isInitialLoadComplete, goToGalleryMessage);
 
   const submitEdit = useCallback(
     async (id: string, newText: string) => {
@@ -3606,6 +3620,10 @@ export default function ChatWindow() {
           onSave={handleSaveToSaved}
           onSelect={startSelect}
           onDelete={requestDelete}
+          onRemind={remind && !currentMsgMenu.pending && !currentMsgMenu.deleted ? () => {
+            remind(currentMsgMenu.id);
+            setMsgMenu(null);
+          } : undefined}
         />
       )}
 
