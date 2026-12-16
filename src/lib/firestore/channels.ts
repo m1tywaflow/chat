@@ -24,6 +24,7 @@ import {
 } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
 import { db } from "@/lib/firebase";
+import { buildChannelPost, computePostPreview } from "@/lib/channelPostContent";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { createTimelineSnapshotReader } from "./timelineSnapshot";
@@ -43,12 +44,6 @@ const DELETE_BATCH_SIZE = 450;
 
 const userCache = new Map<string, { value: UserBrief | null; at: number }>();
 const userInflight = new Map<string, Promise<UserBrief | null>>();
-
-function computePostPreview(text?: string | null, imageUrl?: string | null) {
-  if (text && text.trim()) return text.slice(0, 80);
-  if (imageUrl) return "📷 Photo";
-  return "";
-}
 
 function buildReactionPatch(
   reactions: Record<string, string[]>,
@@ -385,18 +380,7 @@ export async function createChannelPost(
   await bumpUnreadForSubscribers(channelId, authorId, channelUpdate);
 
   const batch = writeBatch(db);
-  batch.set(postRef, {
-    authorId,
-    text: text || "",
-    imageUrl: imageUrl || null,
-    ...(imageUrl && media
-      ? { imageWidth: media.width, imageHeight: media.height }
-      : {}),
-    createdAt: serverTimestamp(),
-    reactions: {},
-    commentCount: 0,
-    views: 0,
-  });
+  batch.set(postRef, buildChannelPost(authorId, text, imageUrl, media, serverTimestamp()));
   batch.update(channelRef, channelUpdate);
   await batch.commit();
 }
