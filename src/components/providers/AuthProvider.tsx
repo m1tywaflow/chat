@@ -5,6 +5,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuthStore } from "@/store/auth-store";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
+import { useGroupOutbox } from "@/store/group-outbox-store";
 import { usePresence } from "@/hooks/usePresence";
 
 export default function AuthProvider({
@@ -21,6 +22,7 @@ export default function AuthProvider({
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
+      useGroupOutbox.getState().keepForUser(user?.uid ?? null);
       setFirebaseUser(user);
       setLoading(false);
     });

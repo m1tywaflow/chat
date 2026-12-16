@@ -16,13 +16,13 @@ import { db } from "@/lib/firebase";
 import EmojiPanel from "../chat-window/EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import {
-    sendGroupMessage,
     sendGroupVoiceMessage,
     setGroupTyping,
 } from "@/lib/firestore/groups";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { getUserById } from "@/lib/firestore/users";
 import { useChatStore } from "@/store/chat-store";
+import { useGroupOutbox, type GroupOutboxMessage } from "@/store/group-outbox-store";
 import { readImageSize } from "@/lib/imageUpload";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "../chat-window/reply-preview";
 import { MentionPicker, useMentionPicker, type MentionCandidate } from "../chat-window/MentionPicker";
@@ -58,27 +58,6 @@ function useGroupMentionCandidates(members: string[], myUid: string | null, enab
     };
 }
 
-type UploadResult = { url: string; width?: number; height?: number };
-
-async function uploadToCloudinary(file: File): Promise<UploadResult> {
-    const isVid = file.type.startsWith("video/");
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", "jhravxtb");
-    formData.append("folder", isVid ? "group_videos" : "group_images");
-    const res = await fetch(
-        `https://api.cloudinary.com/v1_1/dgylh67ms/${isVid ? "video" : "image"}/upload`,
-        { method: "POST", body: formData }
-    );
-    if (!res.ok) throw new Error("Upload failed");
-    const data = await res.json();
-    return {
-        url: data.secure_url as string,
-        width: isVid ? undefined : (data.width as number | undefined),
-        height: isVid ? undefined : (data.height as number | undefined),
-    };
-}
-
 export interface GroupComposerHandle {
     focus: () => void;
     acceptFile: (file: File) => void;
@@ -91,7 +70,6 @@ interface GroupComposerProps {
     groupMembers: string[];
     replyMessage: any | null;
     onClearReply: () => void;
-    setPendingMessages: React.Dispatch<React.SetStateAction<any[]>>;
     isNearBottomRef: React.MutableRefObject<boolean>;
     scrollIntentRef: React.MutableRefObject<
         "initial" | "follow" | "force" | null
@@ -172,7 +150,6 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             groupMembers,
             replyMessage,
             onClearReply,
-            setPendingMessages,
             isNearBottomRef,
             scrollIntentRef,
         },
@@ -445,12 +422,14 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             const senderName = myUsername || "Unknown";
 
             const messageId = doc(collection(db, "groups", groupId, "messages")).id;
-            const optimisticMsg = {
+            const optimisticMsg: GroupOutboxMessage = {
                 id: messageId,
+                groupId,
+                file: fileToUpload,
                 senderId: myUid,
                 senderName,
                 text: messageText,
-                imageUrl: localPreviewUrl || undefined,
+                imageUrl: localPreviewUrl || (fileToUpload ? URL.createObjectURL(fileToUpload) : undefined),
                 imageWidth: localSize?.width,
                 imageHeight: localSize?.height,
                 isLocalVideo: wasVideo,
@@ -466,9 +445,8 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                 readBy: [],
                 reactions: {},
                 pending: true,
+                sendFailed: false,
             };
-
-            setPendingMessages((prev) => [...prev, optimisticMsg]);
             if (!stickerToken) {
                 setText("");
                 discardDraft();
@@ -485,40 +463,9 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
             isNearBottomRef.current = true;
             scrollIntentRef.current = "force";
 
+            if (fileToUpload) setUploading(true);
             try {
-                let imageUrl: string | undefined;
-                let imageWidth = localSize?.width;
-                let imageHeight = localSize?.height;
-
-                if (fileToUpload) {
-                    setUploading(true);
-                    const uploaded = await uploadToCloudinary(fileToUpload);
-                    imageUrl = uploaded.url;
-                    imageWidth = uploaded.width ?? imageWidth;
-                    imageHeight = uploaded.height ?? imageHeight;
-                }
-                await sendGroupMessage(
-                    groupId,
-                    myUid,
-                    senderName,
-                    messageText,
-                    groupMembers,
-                    undefined,
-                    currentReply,
-                    imageUrl,
-                    imageWidth,
-                    imageHeight,
-                    messageId
-                );
-            } catch (err) {
-                console.error("Send failed:", err);
-                setPendingMessages((prev) => prev.filter((p) => p.id !== messageId));
-                if (localPreviewUrl?.startsWith("blob:")) URL.revokeObjectURL(localPreviewUrl);
-                if (!textRef.current && messageText) updateText(messageText);
-                if (fileToUpload && !previewUrlRef.current && textRef.current === messageText &&
-                    inputRef.current?.isConnected) {
-                    setFileForPreview(fileToUpload);
-                }
+                await useGroupOutbox.getState().send(optimisticMsg, groupMembers);
             } finally {
                 if (fileToUpload) setUploading(false);
             }

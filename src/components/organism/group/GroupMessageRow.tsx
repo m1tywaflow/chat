@@ -383,6 +383,7 @@ export interface GroupMessageRowProps {
     onMediaLoad: () => void;
     onSubmitEdit: (id: string, text: string) => void;
     onCancelEdit: () => void;
+    onRetry: (id: string) => void;
 }
 
 const ts = (x: any) => x?.seconds ?? x?.getTime?.() ?? 0;
@@ -429,6 +430,7 @@ function sameMsg(a: any, b: any) {
         a.imageHeight === b.imageHeight &&
         a.voiceUrl === b.voiceUrl &&
         a.pending === b.pending &&
+        a.sendFailed === b.sendFailed &&
         a.isLocalVideo === b.isLocalVideo &&
         a.senderName === b.senderName &&
         ts(a.createdAt) === ts(b.createdAt) &&
@@ -473,6 +475,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
     onMediaLoad,
     onSubmitEdit,
     onCancelEdit,
+    onRetry,
 }: GroupMessageRowProps) {
     const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -738,6 +741,19 @@ const GroupMessageRow = memo(function GroupMessageRow({
                             </>
                         )}
                     </div>
+
+                    {m.sendFailed && (
+                        <div className="mt-1 flex items-center justify-end gap-2 text-xs">
+                            <span role="status" className="text-red-500">Not sent</span>
+                            <button
+                                type="button"
+                                onClick={() => onRetry(m.id)}
+                                className="cursor-pointer rounded px-1 py-0.5 font-semibold text-violet-500 hover:underline focus-visible:outline-2 focus-visible:outline-violet-500"
+                            >
+                                Retry
+                            </button>
+                        </div>
+                    )}
 
                     {hasReactions && (
                         <div

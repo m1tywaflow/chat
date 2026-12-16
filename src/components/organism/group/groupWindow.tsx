@@ -14,6 +14,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
+import { useGroupOutbox } from "@/store/group-outbox-store";
 import { useGroupStore } from "@/store/group-store";
 import { useThemeStore } from "@/store/theme-store";
 import {
@@ -42,7 +43,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
-  reconcilePendingMessages, restoreTimelineAnchor, type TimelineAnchor,
+  restoreTimelineAnchor, type TimelineAnchor,
 } from "@/lib/conversationTimeline";
 import {
   X,
@@ -255,10 +256,6 @@ function buildPinText(m: any): string {
   return "📷 Photo";
 }
 
-function isBlobUrl(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith("blob:");
-}
-
 export default function GroupWindow() {
   const groupId = useGroupStore((s) => s.activeGroupId);
   return <GroupWindowInner key={groupId ?? "none"} groupId={groupId} />;
@@ -284,8 +281,12 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
   const [messages, setMessages] = useState<any[]>([]);
   const [messagesGroupId, setMessagesGroupId] = useState<string | null>(null);
-  const [pendingMessages, setPendingMessages] = useState<any[]>([]);
+  const groupOutbox = useGroupOutbox((state) => state.messages);
   const [myUid, setMyUid] = useState<string | null>(null);
+  const pendingMessages = useMemo(() => groupOutbox.filter((message) => message.groupId === groupId && message.senderId === myUid), [groupOutbox, groupId, myUid]);
+  const retryMessage = useCallback((id: string) => {
+    if (group) void useGroupOutbox.getState().retry(id, group.members);
+  }, [group]);
   const [myUsername, setMyUsername] = useState("");
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [typingNames, setTypingNames] = useState<Record<string, string>>({});
@@ -337,7 +338,6 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const readReceiptIdsRef = useRef<Set<string>>(new Set());
   const preserveScrollRef = useRef<TimelineAnchor | null>(null);
   const messagesRef = useRef(messages);
-  const pendingRef = useRef<any[]>([]);
   const hasMoreRef = useRef(false);
   const jumpingRef = useRef(false);
   const scrollLockedRef = useRef(false);
@@ -354,32 +354,12 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }, [messages]);
 
   useLayoutEffect(() => {
-    const pendingIds = new Set(pendingMessages.map((message) => message.id));
-    for (const message of pendingRef.current) {
-      if (!pendingIds.has(message.id) && isBlobUrl(message.imageUrl)) {
-        URL.revokeObjectURL(message.imageUrl);
-      }
-    }
-    pendingRef.current = pendingMessages;
-  }, [pendingMessages]);
-
-  useLayoutEffect(() => {
     hasMoreRef.current = hasMoreMessages;
   }, [hasMoreMessages]);
 
   useLayoutEffect(() => {
     scrollLockedRef.current = scrollLocked;
   }, [scrollLocked]);
-
-  useEffect(() => {
-    return () => {
-      pendingRef.current.forEach((message) => {
-        if (isBlobUrl(message.imageUrl)) {
-          URL.revokeObjectURL(message.imageUrl);
-        }
-      });
-    };
-  }, []);
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setMyUid(u?.uid || null));
@@ -434,7 +414,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
       setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
       setMessagesGroupId(groupId);
 
-      setPendingMessages((previous) => reconcilePendingMessages(previous, nextIds).rest);
+      useGroupOutbox.getState().confirm(groupId, nextIds);
     });
     return () => unsub();
   }, [groupId]);
@@ -1052,7 +1032,8 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
 
   const rows = useMemo<Row[]>(() => {
     const confirmed = messagesGroupId === groupId ? messages : EMPTY_MESSAGES;
-    const all = [...confirmed, ...pendingMessages].filter((m) => !m.deleted);
+    const confirmedIds = new Set(confirmed.map((message) => message.id));
+    const all = [...confirmed, ...pendingMessages.filter((message) => !confirmedIds.has(message.id))].filter((m) => !m.deleted);
     const dates = all.map((m) => toDate(m.createdAt));
     const keys = dates.map((d) => dayKey(d));
 
@@ -1721,6 +1702,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
                   onMediaLoad={handleMediaLoad}
                   onSubmitEdit={submitEdit}
                   onCancelEdit={cancelEdit}
+                  onRetry={retryMessage}
                 />
               </SelectableShell>
             );
@@ -1768,7 +1750,6 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
           groupMembers={group.members}
           replyMessage={replyMessage}
           onClearReply={clearReply}
-          setPendingMessages={setPendingMessages}
           isNearBottomRef={isNearBottom}
           scrollIntentRef={scrollIntentRef}
         />

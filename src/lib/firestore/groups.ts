@@ -319,8 +319,15 @@ export async function sendGroupMessage(
     });
   }
 
-  if (mentionedIds.size) {
+  if (messageId || mentionedIds.size) {
     await runTransaction(db, async (transaction) => {
+      if (messageId) {
+        const existing = await transaction.get(msgRef);
+        if (existing.exists()) {
+          if (existing.data().senderId !== senderId) throw new Error("Message ID is already in use");
+          return;
+        }
+      }
       const snap = await transaction.get(groupRef);
       const group = snap.data() as (Group & { deleting?: boolean }) | undefined;
       if (!group || group.deleting) throw new Error("Group is no longer active");
