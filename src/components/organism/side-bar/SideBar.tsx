@@ -48,6 +48,7 @@ import { useNotificationModes } from "./useNotificationModes";
 import ChannelItem from "../channel/ChannelItem";
 import GroupItem from "../group/groupItem";
 import ArchiveRow from "./ArchiveRow";
+import ArchiveUndoNotice from "./ArchiveUndoNotice";
 import CreateChannelModal from "../channel/CreateChannelModal";
 import ChannelSearchModal from "../channel/ChannelSearchModal";
 import ProfileModal from "../profile-modal/ProfileModal";
@@ -122,6 +123,8 @@ export default function SideBar() {
   const notifications = useNotificationModes(uid);
   const { alert, show, dismiss } = useConversationAlerts(uid);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveUndo, setArchiveUndo] = useState<{ uid: string; key: string; request: number } | null>(null);
+  const archiveRequest = useRef(0);
   const { mode, customTheme } = useThemeStore();
 
   const theme =
@@ -373,10 +376,26 @@ export default function SideBar() {
     setCtxMenu(null);
   }
 
-  function handleArchive() {
-    if (!ctxMenu) return;
+  async function handleArchive() {
+    if (!ctxMenu || !uid) return;
+    const key = conversationKey(ctxMenu);
+    const moveToArchive = !archiveOpen;
+    const request = moveToArchive ? ++archiveRequest.current : archiveRequest.current;
+    if (moveToArchive) setArchiveUndo(null);
     setCtxMenu(null);
-    void archive.setArchived(conversationKey(ctxMenu), !archiveOpen);
+    if (await archive.setArchived(key, moveToArchive)) {
+      if (moveToArchive && request === archiveRequest.current) {
+        setArchiveUndo({ uid, key, request });
+      } else if (!moveToArchive) {
+        setArchiveUndo((current) => current?.key === key && current.uid === uid ? null : current);
+      }
+    }
+  }
+
+  function undoArchive() {
+    if (!archiveUndo || archiveUndo.uid !== uid || !archive.keys.has(archiveUndo.key)) return;
+    setArchiveUndo(null);
+    void archive.setArchived(archiveUndo.key, false);
   }
 
   async function confirmDelete() {
@@ -674,6 +693,7 @@ export default function SideBar() {
             "--sb-accent-soft": accentSoft,
             "--sb-muted": mutedText,
             "--sb-hover": hoverBg,
+            "--sb-notice-bg": popBg,
           } as React.CSSProperties
         }
       >
@@ -954,6 +974,14 @@ export default function SideBar() {
             </div>
           )}
         </div>
+
+        {archiveUndo && archiveUndo.uid === uid && archive.keys.has(archiveUndo.key) && (
+          <ArchiveUndoNotice
+            key={archiveUndo.request}
+            onUndo={undoArchive}
+            onExpire={() => setArchiveUndo((current) => current === archiveUndo ? null : current)}
+          />
+        )}
 
         <div
           className="flex items-center gap-1 px-3 py-2 border-t"

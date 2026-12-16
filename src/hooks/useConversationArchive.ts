@@ -88,7 +88,7 @@ export function useConversationArchive(uid: string | undefined) {
   }, [uid]);
 
   async function setArchived(key: string, archived: boolean) {
-    if (!uid || !current || current.mode === "unavailable") return;
+    if (!uid || !current || current.mode === "unavailable") return false;
     setFailedFor(null);
     try {
       if (current.mode === "device") {
@@ -97,16 +97,18 @@ export function useConversationArchive(uid: string | undefined) {
         else keys.delete(key);
         localStorage.setItem(deviceKey(uid), JSON.stringify([...keys]));
         setSnapshot({ uid, keys, mode: "device" });
-        return;
+        return true;
       }
       await setDoc(
         archiveRef(uid),
         { keys: archived ? arrayUnion(key) : arrayRemove(key) },
         { merge: true }
       );
+      return true;
     } catch (error) {
       console.warn("Archive update failed:", error);
       setFailedFor(uid);
+      return false;
     }
   }
 
