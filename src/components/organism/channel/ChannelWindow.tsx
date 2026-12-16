@@ -1471,7 +1471,6 @@ export default function ChannelWindow({
           channelId={channelId}
           myUid={myUid}
           onPost={handlePost}
-          uploadScheduledAttachment={uploadPostImage}
         />
       )}
 

@@ -8,11 +8,10 @@ import {
     useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { CalendarClock, ImageIcon, Paperclip, Send, Smile, X } from "lucide-react";
+import { ImageIcon, Paperclip, Send, Smile, X } from "lucide-react";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "../chat-window/EmojiPanel";
-import ScheduledPostsDialog from "./ScheduledPostsDialog";
 
 const MAX_HEIGHT = 160;
 const LOCAL_DEBOUNCE_MS = 250;
@@ -26,12 +25,10 @@ export default function ChannelComposer({
     channelId,
     myUid,
     onPost,
-    uploadScheduledAttachment,
 }: {
     channelId: string;
     myUid: string;
     onPost: (text: string, file: File | null) => Promise<void>;
-    uploadScheduledAttachment: (file: File) => Promise<{ url: string; width: number; height: number }>;
 }) {
     const [text, setText] = useState(
         () => useChatStore.getState().drafts[channelId] ?? ""
@@ -43,7 +40,6 @@ export default function ChannelComposer({
     const [emojiOpen, setEmojiOpen] = useState(false);
     const [dropHost, setDropHost] = useState<HTMLElement | null>(null);
     const [dragging, setDragging] = useState(false);
-    const [scheduledOpen, setScheduledOpen] = useState(false);
 
     const rootRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -401,16 +397,6 @@ export default function ChannelComposer({
                 </div>
 
                 <button
-                    type="button"
-                    aria-label="Scheduled posts"
-                    title="Scheduled posts"
-                    disabled={busy}
-                    onClick={() => setScheduledOpen(true)}
-                    className="mb-[6px] flex h-[42px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-zinc-400 hover:bg-[#7c5cff]/10 hover:text-[#a893ff] disabled:opacity-40"
-                >
-                    <CalendarClock size={19} />
-                </button>
-                <button
                     onClick={() => void submit()}
                     disabled={!canSend}
                     aria-label="Publish post"
@@ -426,20 +412,6 @@ export default function ChannelComposer({
                         />
                     )}
                 </button>
-                {scheduledOpen && (
-                    <ScheduledPostsDialog
-                        channelId={channelId}
-                        draft={{ text, file }}
-                        upload={uploadScheduledAttachment}
-                        onClose={() => setScheduledOpen(false)}
-                        onDraftScheduled={() => {
-                            setText("");
-                            caretRef.current = 0;
-                            discardDraft();
-                            clearFile();
-                        }}
-                    />
-                )}
             </div>
         </div>
     );
