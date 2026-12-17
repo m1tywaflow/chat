@@ -1914,6 +1914,7 @@ import { disintegrate } from "@/lib/disintegrate";
 import { getSavedChatId, SAVED_CHAT_TITLE } from "@/lib/savedChat";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { useGalleryMessageJump, type GalleryMessageJump } from "@/hooks/useGalleryMessageJump";
+import { useSearchMessageJump } from "@/hooks/useSearchMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { useUser } from "@/hooks/useUser";
@@ -3174,6 +3175,7 @@ export default function ChatWindow() {
   });
   const remind = useReminderMenu("chat", chatId);
   useReminderJump("chat", chatId, isInitialLoadComplete, goToGalleryMessage);
+  useSearchMessageJump("chat", chatId, isInitialLoadComplete, goToGalleryMessage);
 
   const submitEdit = useCallback(
     async (id: string, newText: string) => {

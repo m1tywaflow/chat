@@ -58,6 +58,7 @@ import { disintegrate } from "@/lib/disintegrate";
 import { preloadImage } from "@/lib/imagePreload";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { useGalleryMessageJump } from "@/hooks/useGalleryMessageJump";
+import { useSearchMessageJump } from "@/hooks/useSearchMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import { doc } from "firebase/firestore";
@@ -1137,6 +1138,7 @@ export default function ChannelWindow({
   });
   const remind = useReminderMenu("channel", channelId);
   useReminderJump("channel", channelId, !!channel && isFeedVisible && postsChannelId === channelId, goToGalleryMessage);
+  useSearchMessageJump("channel", channelId, !!channel && isFeedVisible && postsChannelId === channelId, goToGalleryMessage);
 
   function buildForwardPayload(post: ChannelPost) {
     return {

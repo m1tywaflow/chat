@@ -70,6 +70,7 @@ import { useWindowVisibilityStore } from "@/store/window-visibility-store";
 import { canMarkConversationRead, useConversationUnread } from "@/hooks/useConversationUnread";
 import { useMessageSearch } from "@/hooks/useMessageSearch";
 import { useGalleryMessageJump } from "@/hooks/useGalleryMessageJump";
+import { useSearchMessageJump } from "@/hooks/useSearchMessageJump";
 import { usePinnedBanner } from "@/hooks/usePinnedBanner";
 import { useMessageSelection } from "@/hooks/useMessageSelection";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
@@ -896,6 +897,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   });
   const remind = useReminderMenu("group", groupId);
   useReminderJump("group", groupId, !!group && messagesGroupId === groupId, goToGalleryMessage);
+  useSearchMessageJump("group", groupId, !!group && messagesGroupId === groupId, goToGalleryMessage);
 
   const openLightbox = useCallback((url: string) => {
     lastFocusedElementRef.current = document.activeElement as HTMLElement | null;

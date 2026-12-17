@@ -14,8 +14,8 @@ import {
   togglePinChat,
   markChatAsRead,
 } from "@/lib/firestore/chats";
-import { findUserByUsername, getUserById, searchUsers, ensureUsernameLower } from "@/lib/firestore/users";
-import { getUsernameFromProfileLink } from "@/lib/profile-links";
+import { getUserById, ensureUsernameLower } from "@/lib/firestore/users";
+import { SIDEBAR_SEARCH_TABS, type SidebarSearchTab } from "@/lib/sidebarSearch";
 import {
   subscribeToMyChannels,
   togglePinChannel,
@@ -49,6 +49,7 @@ import ChannelItem from "../channel/ChannelItem";
 import GroupItem from "../group/groupItem";
 import ArchiveRow from "./ArchiveRow";
 import ArchiveUndoNotice from "./ArchiveUndoNotice";
+import SidebarSearchResults, { type SidebarSearchConversation } from "./SidebarSearchResults";
 import CreateChannelModal from "../channel/CreateChannelModal";
 import ChannelSearchModal from "../channel/ChannelSearchModal";
 import ProfileModal from "../profile-modal/ProfileModal";
@@ -80,7 +81,6 @@ import {
   DEFAULT_LIGHT,
 } from "@/store/theme-store";
 import { canMarkConversationRead } from "@/hooks/useConversationUnread";
-import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
 import { preloadImage } from "@/lib/imagePreload";
 import SidebarSkeleton from "./SidebarSkeleton";
@@ -101,6 +101,7 @@ interface DeleteConfirm {
 }
 
 const AVATARS_TO_PRELOAD = 12;
+const SEARCH_TAB_LABELS = { chats: "Chats", channels: "Channels", people: "People" };
 
 function conversationAvatar(item: ConversationItem): string | null | undefined {
   return item.type === "chat" ? item.data.participant?.avatar : item.data.avatarUrl;
@@ -135,9 +136,9 @@ export default function SideBar() {
         : customTheme;
 
   const [query, setQuery] = useState("");
-  const [searchVersion, setSearchVersion] = useState(0);
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTab, setSearchTab] = useState<SidebarSearchTab>("chats");
   const [showProfile, setShowProfile] = useState(false);
   const [pinnedChats, setPinnedChats] = useState<Record<string, boolean>>({});
   const [pinnedChannels, setPinnedChannels] = useState<Record<string, boolean>>(
@@ -239,38 +240,16 @@ export default function SideBar() {
 
   function changeSearch(value: string) {
     setQuery(value);
-    if (!value.trim()) {
-      setUsers([]);
-      setLoading(false);
-    }
+    if (!isSearchComposingRef.current) setSearchQuery(value);
   }
 
-  useEffect(() => {
-    if (isSearchComposingRef.current || !query.trim()) return;
-    let cancelled = false;
-    const timeout = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const sharedUsername = getUsernameFromProfileLink(query);
-        const sharedUser = sharedUsername
-          ? await findUserByUsername(sharedUsername)
-          : null;
-        const res = sharedUser ? [sharedUser] : await searchUsers(query.trim());
-        if (!cancelled) {
-          setUsers(res.filter((u) => u.id !== firebaseUser?.uid));
-        }
-      } catch (err) {
-        console.error("User search failed:", err);
-        if (!cancelled) setUsers([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timeout);
-    };
-  }, [query, firebaseUser, searchVersion]);
+  function closeSearch() {
+    isSearchComposingRef.current = false;
+    changeSearch("");
+    setSearchOpen(false);
+    setSearchTab("chats");
+    searchInputRef.current?.blur();
+  }
 
   useLayoutEffect(() => {
     const menu = ctxRef.current;
@@ -332,7 +311,7 @@ export default function SideBar() {
     if (!firebaseUser) return;
     const chatId = await createOrGetChat(firebaseUser.uid, otherUid);
     openConversation("chat", chatId);
-    changeSearch("");
+    closeSearch();
     setProfileUser(null);
   }
 
@@ -506,9 +485,23 @@ export default function SideBar() {
   const channelsLoaded = channelsLoadedFor === firebaseUser?.uid;
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
+  const searchReady = chatsLoaded && channelsLoaded && groupsLoaded;
+  const searchSources = useMemo<SidebarSearchConversation[]>(() => {
+    if (!searchOpen || !searchReady) return [];
+    return sortByRecency([...inbox, ...archived]).map((item) => ({
+      type: item.type,
+      id: item.id,
+      avatar: conversationAvatar(item),
+      contact: item.type === "chat" && !item.data.isSaved ? item.data.participant : undefined,
+      saved: item.type === "chat" && item.data.isSaved === true,
+      title: item.type === "chat"
+        ? item.data.participant?.username || "Personal chat"
+        : item.data.name,
+    }));
+  }, [archived, inbox, searchOpen, searchReady]);
 
   useEffect(() => {
-    if (!firebaseUser || query.trim()) return;
+    if (!firebaseUser || searchOpen) return;
     const pinned = pinnedList.slice(0, AVATARS_TO_PRELOAD);
     const recent = mergedList.slice(0, AVATARS_TO_PRELOAD - pinned.length);
     for (const item of [...pinned, ...recent]) {
@@ -518,7 +511,7 @@ export default function SideBar() {
       const avatar = conversationAvatar(item);
       if (avatar) preloadImage(avatarThumb(avatar, 88));
     }
-  }, [firebaseUser, query, pinnedList, mergedList, chatsLoaded, channelsLoaded, groupsLoaded]);
+  }, [firebaseUser, searchOpen, pinnedList, mergedList, chatsLoaded, channelsLoaded, groupsLoaded]);
 
   const isLight = mode === "light";
   const accent = "#6d4ce8";
@@ -682,6 +675,12 @@ export default function SideBar() {
 
       <section
         className="sidebar-entrance w-full h-full flex flex-col overflow-x-hidden border-r transition-colors duration-200 relative"
+        onKeyDown={(event) => {
+          if (searchOpen && event.key === "Escape" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            closeSearch();
+          }
+        }}
         style={
           {
             background: theme.sideBarBg,
@@ -694,10 +693,12 @@ export default function SideBar() {
             "--sb-muted": mutedText,
             "--sb-hover": hoverBg,
             "--sb-notice-bg": popBg,
+            "--sb-search-secondary": subText,
+            "--sb-search-accent": isLight ? accent : accentSoft,
           } as React.CSSProperties
         }
       >
-        {archiveOpen && (
+        {archiveOpen && !searchOpen && (
           <div className="sb-fade flex shrink-0 items-center gap-3 px-3 pt-3 pb-2">
             <button
               type="button"
@@ -721,7 +722,7 @@ export default function SideBar() {
           </div>
         )}
 
-        <div hidden={archiveOpen} className="px-3 pt-3 pb-2">
+        <div className="px-3 pt-3 pb-2" role="search" aria-label="Conversation search">
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <div className="sb-field relative flex items-center w-full h-10 rounded-xl">
@@ -733,46 +734,45 @@ export default function SideBar() {
 
               <input
                 ref={searchInputRef}
+                type="search"
                 value={query}
+                maxLength={200}
+                onFocus={() => setSearchOpen(true)}
                 onChange={(e) => changeSearch(e.target.value)}
                 onCompositionStart={() => {
                   isSearchComposingRef.current = true;
                 }}
-                onCompositionEnd={() => {
+                onCompositionEnd={(e) => {
                   isSearchComposingRef.current = false;
-                  setSearchVersion((version) => version + 1);
+                  setSearchQuery(e.currentTarget.value);
                 }}
-                placeholder="Search users or paste a profile link..."
-                aria-label="Search users"
-                className="w-full h-full pl-9 pr-9 rounded-xl outline-none bg-transparent text-[13px]"
+                placeholder="Search"
+                aria-label="Search"
+                className="w-full h-full pl-9 pr-9 rounded-xl outline-none bg-transparent text-[13px] [&::-webkit-search-cancel-button]:hidden"
                 style={{ color: theme.text }}
               />
 
-              {query ? (
+              {searchOpen && (
                 <button
+                  type="button"
                   onClick={() => {
-                    isSearchComposingRef.current = false;
-                    changeSearch("");
-                    searchInputRef.current?.focus();
+                    if (query) {
+                      isSearchComposingRef.current = false;
+                      changeSearch("");
+                      searchInputRef.current?.focus();
+                    } else closeSearch();
                   }}
-                  aria-label="Clear search"
+                  aria-label={query ? "Clear search" : "Close search"}
                   className="sb-icon-button absolute right-2 flex h-6 w-6 items-center justify-center rounded-md cursor-pointer"
                   style={{ color: subText }}
                 >
                   <X size={13} />
                 </button>
-              ) : (
-                <div
-                  className="absolute right-3 pointer-events-none flex items-center justify-center"
-                  style={{ color: mutedText }}
-                >
-                  <UserCircle size={16} strokeWidth={1.7} />
-                </div>
               )}
               </div>
             </div>
 
-            <div className="relative shrink-0" ref={channelMenuRef}>
+            <div hidden={searchOpen || archiveOpen} className="relative shrink-0" ref={channelMenuRef}>
               <button
                 onClick={() => setChannelMenuOpen((value) => !value)}
                 aria-label="Create or find a conversation"
@@ -835,57 +835,30 @@ export default function SideBar() {
           </div>
         </div>
 
-        {query && (
-          <div className="sb-fade border-y" style={{ borderColor: border }}>
-            {loading && (
-              <p className="text-xs px-4 py-3" style={{ color: subText }}>
-                Searching...
-              </p>
-            )}
-            {!loading &&
-              users.map((u, index) => (
-                <button
-                  key={u.id}
-                  onClick={() => openUserProfile(u)}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 transition-colors text-left cursor-pointer"
-                  style={{
-                    color: theme.text,
-                    borderTop:
-                      index === 0 ? "none" : `1px solid ${menuDivider}`,
-                  }}
-                  onMouseEnter={(e) =>
-                    (e.currentTarget.style.background = hoverBg)
-                  }
-                  onMouseLeave={(e) =>
-                    (e.currentTarget.style.background = "transparent")
-                  }
-                >
-                  {u.avatar ? (
-                    <SmoothImage
-                      src={avatarThumb(u.avatar, 72)}
-                      alt={u.username}
-                      width={36}
-                      height={36}
-                      className="w-9 h-9 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold"
-                      style={{ background: accent }}
-                    >
-                      {u.username?.[0]?.toUpperCase()}
-                    </div>
-                  )}
-                  <span className="text-[13.5px] font-medium truncate">
-                    {u.username}
-                  </span>
-                </button>
-              ))}
-            {!loading && users.length === 0 && (
-              <p className="text-xs px-4 py-3" style={{ color: subText }}>
-                No users found
-              </p>
-            )}
+        {searchOpen && (
+          <div role="tablist" aria-label="Search categories"
+            className="flex shrink-0 gap-1 border-b border-[var(--sb-border)] px-3 pb-2"
+            onKeyDown={(event) => {
+              const index = SIDEBAR_SEARCH_TABS.indexOf(searchTab);
+              const count = SIDEBAR_SEARCH_TABS.length;
+              const next = event.key === "ArrowRight" ? (index + 1) % count :
+                event.key === "ArrowLeft" ? (index + count - 1) % count :
+                event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              const tab = SIDEBAR_SEARCH_TABS[next];
+              setSearchTab(tab);
+              event.currentTarget.querySelector<HTMLButtonElement>(`#sidebar-search-tab-${tab}`)?.focus();
+            }}>
+            {SIDEBAR_SEARCH_TABS.map((tab) => (
+              <button key={tab} type="button" role="tab" id={`sidebar-search-tab-${tab}`}
+                aria-controls="sidebar-search-results" aria-selected={searchTab === tab}
+                tabIndex={searchTab === tab ? 0 : -1} onClick={() => setSearchTab(tab)}
+                className="sb-action min-w-0 flex-1 cursor-pointer truncate rounded-lg px-1.5 py-1.5 text-xs font-semibold"
+                style={{ background: searchTab === tab ? chipBg : undefined, color: searchTab === tab ? (isLight ? accent : accentSoft) : subText }}>
+                {SEARCH_TAB_LABELS[tab]}
+              </button>
+            ))}
           </div>
         )}
 
@@ -899,18 +872,27 @@ export default function SideBar() {
         )}
 
         <div
-          key={archiveOpen ? "archive" : "inbox"}
+          key={searchOpen ? `search:${searchTab}:${searchQuery.trim()}` : archiveOpen ? "archive" : "inbox"}
+          id={searchOpen ? "sidebar-search-results" : undefined}
+          role={searchOpen ? "tabpanel" : undefined}
+          aria-labelledby={searchOpen ? `sidebar-search-tab-${searchTab}` : undefined}
           className="sidebar-scroll flex-1 overflow-y-auto"
           onScroll={() => ctxMenu && setCtxMenu(null)}
         >
-          {!ready ? (
+          {searchOpen && uid ? (
+            <SidebarSearchResults sources={searchSources} ready={searchReady} query={searchQuery.trim()} tab={searchTab}
+              uid={uid} onOpenPerson={openUserProfile} onOpenedMessage={closeSearch}
+              onOpenConversation={(type, id) => {
+                openConversation(type, id);
+                closeSearch();
+              }} />
+          ) : !ready ? (
             <SidebarSkeleton />
           ) : (
             <div className="pb-2">
               {!archiveOpen && archived.length > 0 && (
                 <ArchiveRow
                   onOpen={() => {
-                    changeSearch("");
                     setArchiveOpen(true);
                   }}
                 />
@@ -966,7 +948,7 @@ export default function SideBar() {
                       className="text-[12.5px] leading-relaxed"
                       style={{ color: subText }}
                     >
-                      Search users above to start a conversation.
+                      Use Search to find someone and start a conversation.
                     </p>
                   </div>
                 </div>
