@@ -1,9 +1,9 @@
-import { create } from "zustand";
 import { auth } from "@/lib/firebase";
 import { sendGroupMessage } from "@/lib/firestore/groups";
+import { createOutboxStore, revokeOutboxPreview } from "./create-outbox-store";
+import type { UploadedAttachment } from "./outbox-storage";
 
 type ReplyPreview = { id: string; text?: string; senderId?: string; imageUrl?: string };
-type UploadedAttachment = { url: string; width?: number; height?: number };
 
 export type GroupOutboxMessage = {
   id: string;
@@ -25,18 +25,6 @@ export type GroupOutboxMessage = {
   upload?: UploadedAttachment;
 };
 
-type GroupOutbox = {
-  messages: GroupOutboxMessage[];
-  send: (message: GroupOutboxMessage, members: string[]) => Promise<void>;
-  retry: (id: string, members: string[]) => Promise<void>;
-  confirm: (groupId: string, ids: ReadonlySet<string>) => void;
-  keepForUser: (uid: string | null) => void;
-};
-
-function revokePreview(message: GroupOutboxMessage) {
-  if (message.imageUrl?.startsWith("blob:")) URL.revokeObjectURL(message.imageUrl);
-}
-
 async function uploadAttachment(file: File): Promise<UploadedAttachment> {
   const isVideo = file.type.startsWith("video/");
   const formData = new FormData();
@@ -57,62 +45,43 @@ async function uploadAttachment(file: File): Promise<UploadedAttachment> {
   };
 }
 
-export const useGroupOutbox = create<GroupOutbox>((set, get) => {
-  function removeMatches(matches: (message: GroupOutboxMessage) => boolean) {
-    set((state) => {
-      const remaining = state.messages.filter((message) => {
-        if (!matches(message)) return true;
-        revokePreview(message);
-        return false;
-      });
-      return remaining.length === state.messages.length ? state : { messages: remaining };
-    });
-  }
+export const useGroupOutbox = createOutboxStore<GroupOutboxMessage>("group");
 
-  function update(id: string, patch: Partial<Pick<GroupOutboxMessage, "sendFailed" | "upload">>) {
-    set((state) => {
-      if (!state.messages.some((message) => message.id === id)) return state;
-      return { messages: state.messages.map((message) => message.id === id ? { ...message, ...patch } : message) };
-    });
-  }
-
-  async function deliver(message: GroupOutboxMessage, members: string[]) {
-    try {
-      let upload = message.upload;
-      if (message.file && !upload) {
-        upload = await uploadAttachment(message.file);
-        update(message.id, { upload });
-      }
-      if (auth.currentUser?.uid !== message.senderId) return;
-      await sendGroupMessage(
-        message.groupId, message.senderId, message.senderName, message.text, members,
-        undefined, message.replyTo, upload?.url,
-        upload?.width ?? message.imageWidth, upload?.height ?? message.imageHeight, message.id,
-      );
-      removeMatches((entry) => entry.id === message.id);
-    } catch (error) {
-      console.error("Group send failed:", error);
-      update(message.id, { sendFailed: true });
+async function deliver(message: GroupOutboxMessage, members: string[]) {
+  const outbox = useGroupOutbox.getState();
+  try {
+    if (auth.currentUser?.uid !== message.senderId) return;
+    let upload = message.upload;
+    if (message.file && !upload) {
+      upload = await uploadAttachment(message.file);
+      await outbox.saveUpload(message, upload);
     }
+    if (auth.currentUser?.uid !== message.senderId) return;
+    await sendGroupMessage(
+      message.groupId, message.senderId, message.senderName, message.text, members,
+      undefined, message.replyTo, upload?.url,
+      upload?.width ?? message.imageWidth, upload?.height ?? message.imageHeight, message.id,
+    );
+    await outbox.remove(message);
+  } catch (error) {
+    console.error("Group send failed:", error);
+    outbox.setFailed(message, true);
   }
+}
 
-  return {
-    messages: [],
-    async send(message, members) {
-      if (auth.currentUser?.uid !== message.senderId) {
-        revokePreview(message);
-        return;
-      }
-      set((state) => ({ messages: [...state.messages, message] }));
-      await deliver(message, members);
-    },
-    async retry(id, members) {
-      const message = get().messages.find((entry) => entry.id === id);
-      if (!message?.sendFailed || auth.currentUser?.uid !== message.senderId) return;
-      update(id, { sendFailed: false });
-      await deliver(message, members);
-    },
-    confirm: (groupId, ids) => removeMatches((message) => message.groupId === groupId && ids.has(message.id)),
-    keepForUser: (uid) => removeMatches((message) => message.senderId !== uid),
-  };
-});
+export async function sendGroupOutboxMessage(message: GroupOutboxMessage, members: string[]) {
+  if (auth.currentUser?.uid !== message.senderId) {
+    revokeOutboxPreview(message);
+    return;
+  }
+  await useGroupOutbox.getState().add(message);
+  await deliver(message, members);
+}
+
+export async function retryGroupOutboxMessage(id: string, members: string[]) {
+  const outbox = useGroupOutbox.getState();
+  const message = outbox.messages.find((entry) => entry.id === id);
+  if (!message?.sendFailed || auth.currentUser?.uid !== message.senderId) return;
+  outbox.setFailed(message, false);
+  await deliver(message, members);
+}

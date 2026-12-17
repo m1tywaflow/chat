@@ -115,8 +115,7 @@ export async function sendMessage(
   imageUrl?: string,
   imageWidth?: number | null,
   imageHeight?: number | null,
-  messageId?: string,
-  retry = false
+  messageId?: string
 ) {
   if (!chatId || !myUid || (!text.trim() && !imageUrl)) return;
 
@@ -162,10 +161,13 @@ export async function sendMessage(
     }
   }
 
-  if (retry && messageId) {
+  if (messageId) {
     await runTransaction(db, async (transaction) => {
-      // Reusing the ID prevents a second row and a second unread increment.
-      if ((await transaction.get(docRef)).exists()) return;
+      const existing = await transaction.get(docRef);
+      if (existing.exists()) {
+        if (existing.data().senderId !== myUid) throw new Error("Message ID is already in use");
+        return;
+      }
       transaction.set(docRef, messageData);
       transaction.update(chatRef, chatUpdate);
     });

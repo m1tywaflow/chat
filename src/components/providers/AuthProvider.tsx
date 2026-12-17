@@ -21,8 +21,8 @@ export default function AuthProvider({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
-      usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
-      useGroupOutbox.getState().keepForUser(user?.uid ?? null);
+      void usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
+      void useGroupOutbox.getState().keepForUser(user?.uid ?? null);
       setFirebaseUser(user);
       setLoading(false);
     });

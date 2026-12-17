@@ -2774,6 +2774,14 @@ export default function ChatWindow() {
   }, [chatId, myUid]);
 
   const messagesAreCurrent = messageScope !== null && messageScope === `${chatId}:${myUid}`;
+
+  useEffect(() => {
+    if (!messagesAreCurrent || !pendingMessages.length) return;
+    const confirmedIds = new Set(messages.map((message) => message.id));
+    usePersonalOutbox.getState().confirm((message) =>
+      message.chatId === chatId && message.senderId === myUid && confirmedIds.has(message.id));
+  }, [chatId, messages, messagesAreCurrent, myUid, pendingMessages]);
+
   useConversationUnread(
     "chat", chatId, myUid, isWindowVisible,
     messagesAreCurrent ? messages.at(-1) : null,
@@ -2996,14 +3004,14 @@ export default function ChatWindow() {
     const outbox = usePersonalOutbox.getState();
     const message = outbox.messages.find((entry) => entry.id === id);
     if (!message || auth.currentUser?.uid !== message.senderId || message.sendFailed !== retry) return;
-    if (retry) outbox.update(id, { sendFailed: false });
+    if (retry) outbox.setFailed(message, false);
 
     try {
       let upload = message.upload;
       if (message.file && !upload) {
         upload = await uploadToCloudinary(message.file);
         if (!upload.url) throw new Error("Missing attachment URL");
-        outbox.update(id, { upload });
+        await outbox.saveUpload(message, upload);
       }
       if (auth.currentUser?.uid !== message.senderId) return;
       await sendMessage(
@@ -3015,12 +3023,11 @@ export default function ChatWindow() {
         upload?.width,
         upload?.height,
         message.id,
-        retry,
       );
-      outbox.remove(id);
+      await outbox.remove(message);
     } catch (error) {
       console.error("Send failed:", error);
-      outbox.update(id, { sendFailed: true });
+      outbox.setFailed(message, true);
     }
   }, []);
 
@@ -3034,7 +3041,7 @@ export default function ChatWindow() {
       return;
     }
     const id = doc(collection(db, "chats", chatId, "messages")).id;
-    usePersonalOutbox.getState().add({
+    const saved = usePersonalOutbox.getState().add({
       id,
       chatId,
       senderId: myUid,
@@ -3055,7 +3062,7 @@ export default function ChatWindow() {
     setReplyMessage(null);
     isNearBottom.current = true;
     scrollIntentRef.current = "force";
-    void sendPending(id, false);
+    void saved.then(() => sendPending(id, false));
   }, [chatId, myUid, replyMessage, sendPending]);
 
   const handleVoiceSend = useCallback(
@@ -3392,11 +3399,8 @@ export default function ChatWindow() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const pendingIds = new Set(pendingMessages.map((message) => message.id));
-    // The local Firestore snapshot can contain the message before the write is acknowledged.
-    const merged = pendingIds.size
-      ? [...messages.filter((message) => !pendingIds.has(message.id)), ...pendingMessages]
-      : messages;
+    const confirmedIds = new Set(messages.map((message) => message.id));
+    const merged = [...messages, ...pendingMessages.filter((message) => !confirmedIds.has(message.id))];
     const all = merged.filter((m) => !m.deleted);
     const count = all.length;
 

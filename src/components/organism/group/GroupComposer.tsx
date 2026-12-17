@@ -22,7 +22,7 @@ import {
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { getUserById } from "@/lib/firestore/users";
 import { useChatStore } from "@/store/chat-store";
-import { useGroupOutbox, type GroupOutboxMessage } from "@/store/group-outbox-store";
+import { sendGroupOutboxMessage, type GroupOutboxMessage } from "@/store/group-outbox-store";
 import { readImageSize } from "@/lib/imageUpload";
 import { getReplyPreview, ReplyIcon, useReplyAuthor } from "../chat-window/reply-preview";
 import { MentionPicker, useMentionPicker, type MentionCandidate } from "../chat-window/MentionPicker";
@@ -465,7 +465,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
 
             if (fileToUpload) setUploading(true);
             try {
-                await useGroupOutbox.getState().send(optimisticMsg, groupMembers);
+                await sendGroupOutboxMessage(optimisticMsg, groupMembers);
             } finally {
                 if (fileToUpload) setUploading(false);
             }

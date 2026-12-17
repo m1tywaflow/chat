@@ -14,7 +14,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
-import { useGroupOutbox } from "@/store/group-outbox-store";
+import { retryGroupOutboxMessage, useGroupOutbox } from "@/store/group-outbox-store";
 import { useGroupStore } from "@/store/group-store";
 import { useThemeStore } from "@/store/theme-store";
 import {
@@ -285,7 +285,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const [myUid, setMyUid] = useState<string | null>(null);
   const pendingMessages = useMemo(() => groupOutbox.filter((message) => message.groupId === groupId && message.senderId === myUid), [groupOutbox, groupId, myUid]);
   const retryMessage = useCallback((id: string) => {
-    if (group) void useGroupOutbox.getState().retry(id, group.members);
+    if (group) void retryGroupOutboxMessage(id, group.members);
   }, [group]);
   const [myUsername, setMyUsername] = useState("");
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -413,11 +413,16 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
       setHasMoreMessages(reachedStartRef.current ? false : hasMore);
       setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
       setMessagesGroupId(groupId);
-
-      useGroupOutbox.getState().confirm(groupId, nextIds);
     });
     return () => unsub();
   }, [groupId]);
+
+  useEffect(() => {
+    if (messagesGroupId !== groupId || !pendingMessages.length) return;
+    const confirmedIds = new Set(messages.map((message) => message.id));
+    useGroupOutbox.getState().confirm((message) =>
+      message.groupId === groupId && message.senderId === myUid && confirmedIds.has(message.id));
+  }, [groupId, messages, messagesGroupId, myUid, pendingMessages]);
 
   useConversationUnread(
     "group", groupId, myUid, isWindowVisible,
