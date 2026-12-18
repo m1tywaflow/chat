@@ -7,6 +7,7 @@ import {
   createGlobalMessageSearch, searchResultStillAvailable, type MessageSearchResult, type MessageSearchSource,
 } from "@/lib/firestore/globalMessageSearch";
 import { normalizeMessageQuery } from "@/lib/messageSearchText";
+import { indexLocalMessages, searchLocalMessages } from "@/lib/localMessageSearch";
 import { openSearchMessage } from "@/hooks/useSearchMessageJump";
 import { searchChannels } from "@/lib/firestore/channels";
 import { findUserByUsername, searchUsers } from "@/lib/firestore/users";
@@ -96,6 +97,7 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
   const sessionRef = useRef<SearchSession | null>(null);
   const jumpRef = useRef<AbortController | null>(null);
   const [results, setResults] = useState<MessageSearchResult[]>([]);
+  const [localResults, setLocalResults] = useState<MessageSearchResult[]>([]);
   const [shown, setShown] = useState(DISPLAY_PAGE);
   const [searched, setSearched] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -115,7 +117,10 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
   }, []);
 
   const sourceByKey = new Map(sources.map((source) => [conversationKey(source), source]));
-  const visible = results.filter((result) => sourceByKey.has(conversationKey(result.source)));
+  const combined = new Map([...localResults, ...results].map((result) => [resultKey(result), result]));
+  const visible = [...combined.values()]
+    .filter((result) => sourceByKey.has(conversationKey(result.source)))
+    .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
 
   useEffect(() => {
     if (!intent.people && !intent.channels) return;
@@ -148,9 +153,7 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
     try {
       const page = await searchOlder(controller.signal);
       if (controller.signal.aborted) return;
-      setResults((previous) => [...previous, ...page.results].sort(
-        (a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0),
-      ));
+      setResults((previous) => [...previous, ...page.results]);
       setHasMore(page.hasMore);
       setIncomplete(page.incomplete);
       setSearched(true);
@@ -163,15 +166,20 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
 
   const startSearch = useEffectEvent((controller: AbortController, text: string) => {
     const eligible = sources.filter((source) => tab === "channels" ? source.type === "channel" : source.type !== "channel");
-    const session = { searchOlder: createGlobalMessageSearch(eligible, text), controller };
-    sessionRef.current = session;
-    void loadResults(session);
+    void searchLocalMessages(uid, eligible, text, controller.signal).then((found) => {
+      if (!controller.signal.aborted) setLocalResults(found);
+    }).catch(() => {});
+    return window.setTimeout(() => {
+      const session = { searchOlder: createGlobalMessageSearch(eligible, text), controller };
+      sessionRef.current = session;
+      void loadResults(session);
+    }, 420);
   });
 
   useEffect(() => {
     if (!term || !ready) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => startSearch(controller, term), 420);
+    const timer = startSearch(controller, term);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -192,7 +200,12 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
         return;
       }
       if (!controller.signal.aborted) {
-        if (!exists) setResults((current) => current.filter((entry) => resultKey(entry) !== resultKey(result)));
+        if (!exists) {
+          const keep = (entry: MessageSearchResult) => resultKey(entry) !== resultKey(result);
+          setResults((current) => current.filter(keep));
+          setLocalResults((current) => current.filter(keep));
+          indexLocalMessages(uid, conversationKey(result.source), [{ id: result.messageId, deleted: true }]);
+        }
         setOpenError("This message couldn’t be opened. It may have been deleted or is unavailable.");
       }
     } catch {

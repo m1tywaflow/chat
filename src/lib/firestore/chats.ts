@@ -22,7 +22,7 @@ import {
   deleteField,
 } from "firebase/firestore";
 
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
@@ -30,6 +30,7 @@ import { getCustomEmoji } from "@/lib/customEmoji";
 import { extractMentionUsernames } from "@/lib/mentions";
 import { getUserById } from "@/lib/firestore/users";
 import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 import {
   ensureSavedChat,
   getSavedChatId,
@@ -205,8 +206,8 @@ export function subscribeToMessages(
   );
 
   const readSnapshot = createTimelineSnapshotReader<{ id: string }>();
-  return onSnapshot(
-    q,
+  return subscribeToSearchableTimeline(
+    q, `chat:${chatId}`, pageSize,
     (snap) => {
       cb(readSnapshot(snap).reverse(), snap.size === pageSize);
     },
@@ -228,7 +229,9 @@ export async function loadOlderMessages(
     limit(pageSize)
   );
 
+  const uid = auth.currentUser?.uid;
   const snap = await getDocs(q);
+  indexLoadedTimeline(uid, `chat:${chatId}`, snap);
   const docs = [...snap.docs].reverse();
   return {
     messages: docs.map((d) => ({ id: d.id, ...d.data() })),

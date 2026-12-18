@@ -22,12 +22,13 @@ import {
   deleteField,
   type DocumentData,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import type { Group, GroupMessage } from "@/types/group";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { extractMentionUsernames } from "@/lib/mentions";
 import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 
 const groupsCol = collection(db, "groups");
 
@@ -160,8 +161,8 @@ export function subscribeToGroupMessages(
   );
 
   const readSnapshot = createTimelineSnapshotReader<GroupMessage>();
-  return onSnapshot(
-    q,
+  return subscribeToSearchableTimeline(
+    q, `group:${groupId}`, pageSize,
     (snap) => {
       callback(readSnapshot(snap).reverse(), snap.size === pageSize);
     },
@@ -185,7 +186,9 @@ export async function loadOlderGroupMessages(
     startAfter(beforeMessage.createdAt, beforeMessage.id),
     limit(pageSize)
   );
+  const uid = auth.currentUser?.uid;
   const snap = await getDocs(q);
+  indexLoadedTimeline(uid, `group:${groupId}`, snap);
   return {
     messages: [...snap.docs]
       .reverse()

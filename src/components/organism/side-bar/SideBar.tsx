@@ -7,6 +7,7 @@ import { useGroupStore } from "@/store/group-store";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useConversationArchive } from "@/hooks/useConversationArchive";
 import { conversationKey, mergePinOrder, partitionConversations } from "@/lib/conversationArchive";
+import { setLocalSearchSources, supportsLocalMessageSearch } from "@/lib/localMessageSearch";
 import {
   subscribeToUserChats,
   type IncomingPersonalMessage,
@@ -486,8 +487,9 @@ export default function SideBar() {
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
   const searchReady = chatsLoaded && channelsLoaded && groupsLoaded;
+  const localMessageSearch = supportsLocalMessageSearch();
   const searchSources = useMemo<SidebarSearchConversation[]>(() => {
-    if (!searchOpen || !searchReady) return [];
+    if ((!searchOpen && !localMessageSearch) || !searchReady) return [];
     return sortByRecency([...inbox, ...archived]).map((item) => ({
       type: item.type,
       id: item.id,
@@ -498,7 +500,13 @@ export default function SideBar() {
         ? item.data.participant?.username || "Personal chat"
         : item.data.name,
     }));
-  }, [archived, inbox, searchOpen, searchReady]);
+  }, [archived, inbox, localMessageSearch, searchOpen, searchReady]);
+
+  useEffect(() => {
+    if (firebaseUser && localMessageSearch && searchReady) {
+      setLocalSearchSources(firebaseUser.uid, searchSources.map(conversationKey));
+    }
+  }, [firebaseUser, localMessageSearch, searchReady, searchSources]);
 
   useEffect(() => {
     if (!firebaseUser || searchOpen) return;

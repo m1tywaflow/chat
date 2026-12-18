@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:photo-compressor": "node scripts/build-photo-compressor.mjs",
+    "build:photo-compressor": "node scripts/build-wasm.mjs photo-compressor",
+    "build:local-search": "node scripts/build-wasm.mjs local-search",
     "start": "next start",
     "dist": "electron-builder",
     "lint": "eslint",

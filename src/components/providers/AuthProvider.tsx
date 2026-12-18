@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/auth-store";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { useGroupOutbox } from "@/store/group-outbox-store";
 import { usePresence } from "@/hooks/usePresence";
+import { setLocalSearchUser } from "@/lib/localMessageSearch";
 
 export default function AuthProvider({
   children,
@@ -21,6 +22,7 @@ export default function AuthProvider({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
+      setLocalSearchUser(user?.uid ?? null);
       void usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
       void useGroupOutbox.getState().keepForUser(user?.uid ?? null);
       setFirebaseUser(user);

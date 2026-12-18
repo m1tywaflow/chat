@@ -4,15 +4,24 @@ export function normalizeMessageQuery(value: string) {
   return value.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-export function matchMessageText(data: {
+type SearchableMessage = {
   deleted?: unknown;
   text?: unknown;
   poll?: { question?: unknown } | null;
-}, term: string) {
-  if (data.deleted || !term) return null;
-  for (const value of [data.poll?.question, data.text]) {
-    if (typeof value !== "string") continue;
+};
+
+export function getSearchableMessageFields(data: SearchableMessage) {
+  if (data.deleted) return [];
+  return [data.poll?.question, data.text].flatMap((value) => {
+    if (typeof value !== "string") return [];
     const text = value.normalize("NFKC").replace(STICKER_TOKEN, " ").replace(/\s+/g, " ").trim();
+    return text ? [text] : [];
+  });
+}
+
+export function matchMessageText(data: SearchableMessage, term: string) {
+  if (!term) return null;
+  for (const text of getSearchableMessageFields(data)) {
     const match = text.toLowerCase().indexOf(term);
     if (match < 0) continue;
     const start = Math.max(0, match - 45);

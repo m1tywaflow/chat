@@ -23,10 +23,11 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 import {
   Channel,
   ChannelPost,
@@ -316,7 +317,7 @@ export function subscribeToChannelPosts(
     limit(CHANNEL_POSTS_PAGE_SIZE)
   );
   const readSnapshot = createTimelineSnapshotReader<ChannelPost>();
-  return onSnapshot(q, (snap) => {
+  return subscribeToSearchableTimeline(q, `channel:${channelId}`, CHANNEL_POSTS_PAGE_SIZE, (snap) => {
     callback(readSnapshot(snap), snap.size === CHANNEL_POSTS_PAGE_SIZE);
   });
 }
@@ -332,7 +333,9 @@ export async function loadOlderChannelPosts(
     startAfter(beforePost.createdAt, beforePost.id),
     limit(CHANNEL_POSTS_PAGE_SIZE)
   );
+  const uid = auth.currentUser?.uid;
   const snap = await getDocs(q);
+  indexLoadedTimeline(uid, `channel:${channelId}`, snap);
   return {
     posts: snap.docs
       .map((d) => ({ id: d.id, ...d.data() }) as ChannelPost)
