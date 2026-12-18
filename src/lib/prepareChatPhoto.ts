@@ -1,12 +1,56 @@
 const MIN_BYTES = 512 * 1024;
 const MAX_BYTES = 16 * 1024 * 1024;
 const COMPRESSION_TIMEOUT_MS = 15_000;
+const PRELOAD_IDLE_MS = 60_000;
 
 let lastCompression = Promise.resolve();
+let preloaded: { worker: Worker; timeout: ReturnType<typeof setTimeout> } | undefined;
+
+function canCompress(file: File) {
+  return (file.type === "image/jpeg" || file.type === "image/png") &&
+    file.size >= MIN_BYTES && file.size <= MAX_BYTES &&
+    typeof Worker !== "undefined" && typeof WebAssembly !== "undefined";
+}
+
+function createPhotoWorker() {
+  return new Worker("/wasm/chat-photo/worker.js", { type: "module" });
+}
+
+function takePreloadedWorker() {
+  const entry = preloaded;
+  if (!entry) return undefined;
+  preloaded = undefined;
+  clearTimeout(entry.timeout);
+  return entry.worker;
+}
+
+export function preloadChatPhoto(file: File) {
+  if (!canCompress(file) || preloaded) return;
+  try {
+    const worker = createPhotoWorker();
+    function discard() {
+      if (preloaded?.worker === worker) takePreloadedWorker()?.terminate();
+    }
+
+    preloaded = { worker, timeout: setTimeout(discard, PRELOAD_IDLE_MS) };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      discard();
+    };
+    worker.onmessageerror = discard;
+    try {
+      worker.postMessage(null);
+    } catch {
+      discard();
+    }
+  } catch {
+    // The usual send path can retry loading the worker or send the original.
+  }
+}
 
 function compressInWorker(file: File) {
   return new Promise<ArrayBuffer | null>((resolve) => {
-    const worker = new Worker("/wasm/chat-photo/worker.js", { type: "module" });
+    const worker = takePreloadedWorker() ?? createPhotoWorker();
     const timeout = setTimeout(() => finish(null), COMPRESSION_TIMEOUT_MS);
 
     function finish(output: ArrayBuffer | null) {
@@ -33,9 +77,7 @@ function compressInWorker(file: File) {
 }
 
 export function prepareChatPhoto(file: File): Promise<File> {
-  if ((file.type !== "image/jpeg" && file.type !== "image/png") ||
-    file.size < MIN_BYTES || file.size > MAX_BYTES ||
-    typeof Worker === "undefined" || typeof WebAssembly === "undefined") {
+  if (!canCompress(file)) {
     return Promise.resolve(file);
   }
 

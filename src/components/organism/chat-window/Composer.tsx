@@ -541,6 +541,7 @@ import {
 } from "react";
 import { Send, Paperclip, Smile, X } from "lucide-react";
 import { setTyping } from "@/lib/firestore/chats";
+import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "./EmojiPanel";
@@ -780,6 +781,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
     }, []);
 
     const setFileForPreview = useCallback((f: File) => {
+        preloadChatPhoto(f);
         if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
         const url = URL.createObjectURL(f);
         previewUrlRef.current = url;

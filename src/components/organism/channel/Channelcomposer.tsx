@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { ImageIcon, Paperclip, Send, Smile, X } from "lucide-react";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
+import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
 import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "../chat-window/EmojiPanel";
 
@@ -120,6 +121,7 @@ export default function ChannelComposer({
     }, [flushDraft]);
 
     const setFileForPreview = useCallback((f: File) => {
+        preloadChatPhoto(f);
         if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
         const url = URL.createObjectURL(f);
         previewUrlRef.current = url;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { collection, doc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
+import { preloadChatPhoto, prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import {
   subscribeToChannelDoc,
   subscribeToChannelPost,
@@ -210,12 +210,17 @@ export default function PostCommentsView({
 
   const closeEmojiPanel = useCallback(() => setEmojiPanelOpen(false), []);
 
+  function attachPhoto(file: File) {
+    preloadChatPhoto(file);
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  }
+
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
-    setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
+    attachPhoto(file);
   }
 
   function handlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
@@ -226,8 +231,7 @@ export default function PostCommentsView({
         const file = item.getAsFile();
         if (file) {
           e.preventDefault();
-          setImageFile(file);
-          setImagePreview(URL.createObjectURL(file));
+          attachPhoto(file);
         }
         break;
       }

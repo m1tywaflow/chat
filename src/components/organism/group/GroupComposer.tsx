@@ -13,6 +13,7 @@ import {
 import { Paperclip, Send, Smile, X } from "lucide-react";
 import { collection, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
 import EmojiPanel from "../chat-window/EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import {
@@ -267,6 +268,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
         }, [flushDraft]);
 
         const setFileForPreview = useCallback((file: File) => {
+            preloadChatPhoto(file);
             const isVid = file.type.startsWith("video/");
             if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
             setIsFileVideo(isVid);
