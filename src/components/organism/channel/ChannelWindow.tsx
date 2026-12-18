@@ -66,7 +66,8 @@ import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
   restoreTimelineAnchor, type TimelineAnchor,
 } from "@/lib/conversationTimeline";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import ChannelPostCard from "./Channelpostcard";
@@ -932,7 +933,9 @@ export default function ChannelWindow({
         let imageUrl: string | undefined;
         let media: { width: number; height: number } | undefined;
         if (file) {
-          const uploaded = await uploadPostImage(file);
+          const attachment = await prepareChatPhoto(file);
+          if (auth.currentUser?.uid !== myUid) throw new Error("Account changed during upload");
+          const uploaded = await uploadPostImage(attachment);
           imageUrl = uploaded.url;
           media = { width: uploaded.width, height: uploaded.height };
         }

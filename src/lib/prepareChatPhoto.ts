@@ -32,7 +32,7 @@ function compressInWorker(file: File) {
   });
 }
 
-export function preparePersonalChatPhoto(file: File): Promise<File> {
+export function prepareChatPhoto(file: File): Promise<File> {
   if ((file.type !== "image/jpeg" && file.type !== "image/png") ||
     file.size < MIN_BYTES || file.size > MAX_BYTES ||
     typeof Worker === "undefined" || typeof WebAssembly === "undefined") {

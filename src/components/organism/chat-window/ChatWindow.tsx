@@ -1925,7 +1925,7 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
-import { preparePersonalChatPhoto } from "@/lib/preparePersonalChatPhoto";
+import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import ChatStickerLayout from "./ChatStickerLayout";
 import GroupSearchBar from "../group/GroupSearchBar";
 import GroupWallpaper, {
@@ -3011,7 +3011,7 @@ export default function ChatWindow() {
     try {
       let upload = message.upload;
       if (message.file && !upload) {
-        const attachment = await preparePersonalChatPhoto(message.file);
+        const attachment = await prepareChatPhoto(message.file);
         if (auth.currentUser?.uid !== message.senderId) return;
         upload = await uploadToCloudinary(attachment);
         if (!upload.url) throw new Error("Missing attachment URL");

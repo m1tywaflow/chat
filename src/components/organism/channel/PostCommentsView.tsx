@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { collection, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
+import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import {
   subscribeToChannelDoc,
   subscribeToChannelPost,
@@ -256,7 +257,11 @@ export default function PostCommentsView({
     setSending(true);
     try {
       let imageUrl: string | null = null;
-      if (sentFile) imageUrl = await uploadCommentImage(sentFile);
+      if (sentFile) {
+        const attachment = await prepareChatPhoto(sentFile);
+        if (auth.currentUser?.uid !== myUid) throw new Error("Account changed during upload");
+        imageUrl = await uploadCommentImage(attachment);
+      }
 
       pendingCommentId.current = commentId;
       await createComment(
