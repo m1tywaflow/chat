@@ -8,6 +8,7 @@ import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { useGroupOutbox } from "@/store/group-outbox-store";
 import { usePresence } from "@/hooks/usePresence";
 import { setLocalSearchUser } from "@/lib/localMessageSearch";
+import { setChatPreviewUser } from "@/lib/recentChatPreview";
 
 export default function AuthProvider({
   children,
@@ -23,6 +24,7 @@ export default function AuthProvider({
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setLocalSearchUser(user?.uid ?? null);
+      setChatPreviewUser(user?.uid ?? null);
       void usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
       void useGroupOutbox.getState().keepForUser(user?.uid ?? null);
       setFirebaseUser(user);

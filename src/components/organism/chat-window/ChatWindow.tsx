@@ -1924,6 +1924,7 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
+import { discardChatPreview, getChatPreview, rememberChatPreview } from "@/lib/recentChatPreview";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
@@ -2684,8 +2685,9 @@ export default function ChatWindow() {
   }, []);
 
   useLayoutEffect(() => {
-    setMessages([]);
-    setMessageScope(null);
+    const preview = getChatPreview(myUid, chatId);
+    setMessages(preview ?? []);
+    setMessageScope(preview ? `${chatId}:${myUid}` : null);
     setProfileOpen(false);
     setProfileUserId(null);
     setSharedProfile(null);
@@ -2704,7 +2706,7 @@ export default function ChatWindow() {
     unreadComputedForChat.current = null;
     isNearBottom.current = true;
     confirmedMessageIdsRef.current = new Set();
-    scrollIntentRef.current = null;
+    scrollIntentRef.current = preview?.length ? "initial" : null;
     setHasMoreMessages(false);
     setIsLoadingOlder(false);
     setLoadedChatId(null);
@@ -2712,13 +2714,13 @@ export default function ChatWindow() {
     reachedStartRef.current = false;
     readReceiptIdsRef.current = new Set();
     preserveScrollRef.current = null;
-  }, [chatId, store]);
+  }, [chatId, myUid, store]);
 
   useEffect(() => {
     if (!chatId || !myUid) return;
     const unsub = subscribeToMessages(
       chatId,
-      (msgs, hasMore) => {
+      (msgs, hasMore, hasPendingWrites) => {
         if (activeChatIdRef.current !== chatId || auth.currentUser?.uid !== myUid) return;
         setHasMoreMessages(hasMore && !reachedStartRef.current);
 
@@ -2737,7 +2739,7 @@ export default function ChatWindow() {
         confirmedMessageIdsRef.current = nextIds;
 
         if (isFirstLoadForThisChat) {
-          scrollIntentRef.current = "initial";
+          scrollIntentRef.current = isNearBottom.current ? "initial" : null;
           unreadComputedForChat.current = chatId;
           setLoadedChatId(chatId);
           const firstUnread = msgs.find(
@@ -2763,13 +2765,21 @@ export default function ChatWindow() {
           }
         }
 
-        setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
+        if (!hasPendingWrites) rememberChatPreview(myUid, chatId, msgs);
+        setMessages((previous) => isFirstLoadForThisChat ? msgs : mergeLiveTimeline(previous, msgs, prevIds, hasMore));
         setMessageScope(`${chatId}:${myUid}`);
 
       },
       undefined,
       (error) => {
-        if (activeChatIdRef.current === chatId) {
+        if (activeChatIdRef.current === chatId && auth.currentUser?.uid === myUid) {
+          if ("code" in error && error.code === "permission-denied") {
+            discardChatPreview(myUid, chatId);
+            setMessages([]);
+            setMessageScope(null);
+            setLoadedChatId(null);
+            setHasMoreMessages(false);
+          }
           console.error("Message listener failed:", error);
         }
       }
@@ -2777,7 +2787,8 @@ export default function ChatWindow() {
     return () => unsub();
   }, [chatId, myUid]);
 
-  const messagesAreCurrent = messageScope !== null && messageScope === `${chatId}:${myUid}`;
+  const isMessageScopeCurrent = messageScope !== null && messageScope === `${chatId}:${myUid}`;
+  const messagesAreCurrent = isMessageScopeCurrent && isInitialLoadComplete;
 
   useEffect(() => {
     if (!messagesAreCurrent || !pendingMessages.length) return;
@@ -2920,7 +2931,7 @@ export default function ChatWindow() {
   }, [scrollToBottom]);
 
   useLayoutEffect(() => {
-    if (!chatId) return;
+    if (!chatId || !isMessageScopeCurrent) return;
     const intent = scrollIntentRef.current;
     if (!intent) return;
     if (scrollLockedRef.current && intent !== "initial") {
@@ -2933,7 +2944,7 @@ export default function ChatWindow() {
       setShowScrollButton(false);
     }
     scrollIntentRef.current = null;
-  }, [chatId, messages, pendingMessages, scrollToBottom]);
+  }, [chatId, isMessageScopeCurrent, messages, pendingMessages, scrollToBottom]);
 
   useEffect(() => {
     document.body.style.overflow = profileOpen || lightboxUrl ? "hidden" : "";
@@ -3407,8 +3418,9 @@ export default function ChatWindow() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const confirmedIds = new Set(messages.map((message) => message.id));
-    const merged = [...messages, ...pendingMessages.filter((message) => !confirmedIds.has(message.id))];
+    const displayed = isMessageScopeCurrent ? messages : [];
+    const confirmedIds = new Set(displayed.map((message) => message.id));
+    const merged = [...displayed, ...pendingMessages.filter((message) => !confirmedIds.has(message.id))];
     const all = merged.filter((m) => !m.deleted);
     const count = all.length;
 
@@ -3447,7 +3459,7 @@ export default function ChatWindow() {
       });
     }
     return out;
-  }, [messages, pendingMessages, firstUnreadId]);
+  }, [isMessageScopeCurrent, messages, pendingMessages, firstUnreadId]);
 
   const pinnedIds = useMemo(
     () => new Set(pinnedMessages.map((p) => p.id)),

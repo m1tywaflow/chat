@@ -14,6 +14,7 @@ import {
 } from "@/store/theme-store";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { openConversation } from "@/lib/mergeConversations";
+import { warmChatPreview } from "@/lib/recentChatPreview";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
@@ -207,11 +208,17 @@ function ChatItem({ chat, pinned }: Props) {
     openConversation("chat", chat.id);
   }
 
+  function warmHistory() {
+    if (myUid && !isSaved && !isActive) void warmChatPreview(myUid, chat.id);
+  }
+
   return (
     <button
       type="button"
       aria-current={isActive ? "true" : undefined}
       onClick={handleOpen}
+      onPointerEnter={warmHistory}
+      onFocus={warmHistory}
       className="w-full h-[64px] flex-none flex items-center gap-3 px-3 py-2 mx-2 my-[1px] transition-colors duration-150 cursor-pointer overflow-hidden relative group [background:var(--row-bg)] hover:[background:var(--row-hover-bg)]"
       style={rowStyle}
     >

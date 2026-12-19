@@ -8,6 +8,7 @@ import {
   orderBy,
   documentId,
   getDocs,
+  getDocsFromCache,
   updateDoc,
   serverTimestamp,
   increment,
@@ -190,26 +191,37 @@ export async function markChatAsRead(chatId: string, uid: string, hasUnreadMenti
 }
 const MESSAGES_PAGE_SIZE = 50;
 
-export function subscribeToMessages(
-  chatId: string,
-  cb: (m: any[], hasMore: boolean) => void,
-  pageSize: number = MESSAGES_PAGE_SIZE,
-  onError?: (error: Error) => void
-) {
-  if (!chatId) return () => {};
-
-  const q = query(
+function recentChatMessagesQuery(chatId: string, pageSize: number) {
+  return query(
     collection(db, "chats", chatId, "messages"),
     orderBy("createdAt", "desc"),
     orderBy(documentId(), "desc"),
     limit(pageSize)
   );
+}
+
+export async function readCachedChatMessages(chatId: string, pageSize: number) {
+  const snapshot = await getDocsFromCache(recentChatMessagesQuery(chatId, pageSize));
+  return snapshot.docs.filter((item) => !item.metadata.hasPendingWrites)
+    .map((item) => ({ ...item.data(), id: item.id }))
+    .reverse();
+}
+
+export function subscribeToMessages(
+  chatId: string,
+  cb: (m: any[], hasMore: boolean, hasPendingWrites: boolean) => void,
+  pageSize: number = MESSAGES_PAGE_SIZE,
+  onError?: (error: Error) => void
+) {
+  if (!chatId) return () => {};
+
+  const q = recentChatMessagesQuery(chatId, pageSize);
 
   const readSnapshot = createTimelineSnapshotReader<{ id: string }>();
   return subscribeToSearchableTimeline(
     q, `chat:${chatId}`, pageSize,
     (snap) => {
-      cb(readSnapshot(snap).reverse(), snap.size === pageSize);
+      cb(readSnapshot(snap).reverse(), snap.size === pageSize, snap.metadata.hasPendingWrites);
     },
     (error) => onError?.(error)
   );

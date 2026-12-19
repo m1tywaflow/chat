@@ -8,6 +8,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useConversationArchive } from "@/hooks/useConversationArchive";
 import { conversationKey, mergePinOrder, partitionConversations } from "@/lib/conversationArchive";
 import { setLocalSearchSources, supportsLocalMessageSearch } from "@/lib/localMessageSearch";
+import { warmChatPreview } from "@/lib/recentChatPreview";
 import {
   subscribeToUserChats,
   type IncomingPersonalMessage,
@@ -487,6 +488,22 @@ export default function SideBar() {
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
   const searchReady = chatsLoaded && channelsLoaded && groupsLoaded;
+  const warmedForRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) {
+      warmedForRef.current = null;
+      return;
+    }
+    if (!chatsLoaded || warmedForRef.current === uid) return;
+    const previewChats = [...pinnedList, ...mergedList]
+      .filter((item) => item.type === "chat" && !item.data.isSaved)
+      .slice(0, 3);
+    if (!previewChats.length) return;
+    warmedForRef.current = uid;
+    for (const chat of previewChats) void warmChatPreview(uid, chat.id);
+  }, [firebaseUser, chatsLoaded, pinnedList, mergedList]);
   const localMessageSearch = supportsLocalMessageSearch();
   const searchSources = useMemo<SidebarSearchConversation[]>(() => {
     if ((!searchOpen && !localMessageSearch) || !searchReady) return [];
