@@ -43,6 +43,9 @@
 .post-enter {
   animation: postIn 0.18s ease-out;
 }
+.channel-post-highlight [data-channel-post-card] {
+  animation: flash 1.5s ease-out;
+}
 @keyframes postIn {
   from {
     opacity: 0;

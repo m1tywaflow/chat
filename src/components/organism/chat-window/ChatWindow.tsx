@@ -1923,6 +1923,7 @@ import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
+import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
@@ -2629,6 +2630,7 @@ export default function ChatWindow() {
   const myProfile = useUser(myUid);
 
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const observeTimelineRow = useTimelineRowViewport(chatScrollRef);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<ComposerHandle | null>(null);
@@ -2868,7 +2870,7 @@ export default function ChatWindow() {
         const anchorMessage = messagesRef.current.find((message) => !message.deleted);
         preserveScrollRef.current = captureTimelineAnchor(
           chatScrollRef.current,
-          anchorMessage ? document.getElementById(`msg-${anchorMessage.id}`) : null
+          anchorMessage ? getTimelineRow(document.getElementById(`msg-${anchorMessage.id}`)) : null
         );
         setMessages((previous) => prependTimelinePage(previous, older));
       }
@@ -3156,7 +3158,8 @@ export default function ChatWindow() {
   const scrollToMessage = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);
     if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const target = el.getClientRects().length ? el : getTimelineRow(el);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.remove("highlight-flash");
     void el.offsetWidth;
     el.classList.add("highlight-flash");
@@ -3478,7 +3481,7 @@ export default function ChatWindow() {
     if (!chatId) return;
     const el = document.querySelector<HTMLElement>(`[data-msg-anim="${id}"]`);
     try {
-      if (el) await disintegrate(el);
+      if (el?.getClientRects().length) await disintegrate(el);
       await deleteMessage(chatId, id);
       if (activeChatIdRef.current === chatId) {
         setMessages((previous) => previous.filter((message) => message.id !== id));
@@ -3814,53 +3817,54 @@ export default function ChatWindow() {
             }
             const { m } = row;
             const isMine = m.senderId === myUid;
-
-            if (m.type === "call") {
-              return (
-                <SelectableCallRow
-                  key={m.id}
-                  store={store}
-                  m={m}
-                  isMine={isMine}
-                  isFirstInGroup={row.isFirstInGroup}
-                  onCallBack={handleStartCall}
-                />
-              );
-            }
-
             const isPickerOpen = pickerOpenId === m.id;
             return (
-              <SelectableRow
-                key={m.id}
-                store={store}
-                selectable={isMine && !m.pending}
-                m={m}
-                myUid={myUid}
-                isMine={isMine}
-                isRead={isMine && (m.readBy || []).includes(otherUser?.id)}
-                isFirstInGroup={row.isFirstInGroup}
-                isLastInGroup={row.isLastInGroup}
-                isUnreadStart={firstUnreadId === m.id}
-                isPickerOpen={isPickerOpen}
-                pickerExpanded={isPickerOpen && pickerExpanded}
-                isPinned={pinnedIds.has(m.id)}
-                isEditing={editingId === m.id}
-                animate={!!m.pending || freshIds.has(m.id)}
-                priority={row.priority}
-                onReply={handleReply}
-                onRetry={handleRetry}
-                onOpenPicker={openPicker}
-                onExpandPicker={expandPicker}
-                onOpenMenu={openMsgMenu}
-                onReact={handleReact}
-                onScrollToMessage={scrollToMessage}
-                onOpenLightbox={openLightbox}
-                onOpenSharedProfile={setSharedProfile}
-                onStartChat={startChatWithUser}
-                onMediaLoad={handleMediaLoad}
-                onSubmitEdit={submitEdit}
-                onCancelEdit={cancelEdit}
-              />
+              <TimelineRowViewport
+                key={`${chatId}/${m.id}`}
+                observe={observeTimelineRow}
+                keepRendered={editingId === m.id || isPickerOpen}
+              >
+                {m.type === "call" ? (
+                  <SelectableCallRow
+                    store={store}
+                    m={m}
+                    isMine={isMine}
+                    isFirstInGroup={row.isFirstInGroup}
+                    onCallBack={handleStartCall}
+                  />
+                ) : (
+                  <SelectableRow
+                    store={store}
+                    selectable={isMine && !m.pending}
+                    m={m}
+                    myUid={myUid}
+                    isMine={isMine}
+                    isRead={isMine && (m.readBy || []).includes(otherUser?.id)}
+                    isFirstInGroup={row.isFirstInGroup}
+                    isLastInGroup={row.isLastInGroup}
+                    isUnreadStart={firstUnreadId === m.id}
+                    isPickerOpen={isPickerOpen}
+                    pickerExpanded={isPickerOpen && pickerExpanded}
+                    isPinned={pinnedIds.has(m.id)}
+                    isEditing={editingId === m.id}
+                    animate={!!m.pending || freshIds.has(m.id)}
+                    priority={row.priority}
+                    onReply={handleReply}
+                    onRetry={handleRetry}
+                    onOpenPicker={openPicker}
+                    onExpandPicker={expandPicker}
+                    onOpenMenu={openMsgMenu}
+                    onReact={handleReact}
+                    onScrollToMessage={scrollToMessage}
+                    onOpenLightbox={openLightbox}
+                    onOpenSharedProfile={setSharedProfile}
+                    onStartChat={startChatWithUser}
+                    onMediaLoad={handleMediaLoad}
+                    onSubmitEdit={submitEdit}
+                    onCancelEdit={cancelEdit}
+                  />
+                )}
+              </TimelineRowViewport>
             );
           })}
 

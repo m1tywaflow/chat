@@ -81,6 +81,7 @@ import ChatStickerLayout from "../chat-window/ChatStickerLayout";
 import GroupMessageRow from "./GroupMessageRow";
 import GroupSearchBar from "./GroupSearchBar";
 import SelectableShell from "./SelectableShell";
+import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import PollCard from "../polls/PollCard";
 import GroupWallpaper, {
   getCachedWallpaper,
@@ -323,6 +324,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const msgMenuRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const observeTimelineRow = useTimelineRowViewport(chatScrollRef);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const lightboxRef = useRef<HTMLDivElement | null>(null);
@@ -546,7 +548,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
         const anchorMessage = messagesRef.current.find((message) => !message.deleted);
         preserveScrollRef.current = captureTimelineAnchor(
           chatScrollRef.current,
-          anchorMessage ? document.getElementById(`gmsg-${anchorMessage.id}`) : null
+          anchorMessage ? getTimelineRow(document.getElementById(`gmsg-${anchorMessage.id}`)) : null
         );
         setMessages((previous) => prependTimelinePage(previous, older));
       }
@@ -879,7 +881,8 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     }
     if (!el) return;
     const target = el;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const row = target.getClientRects().length ? target : getTimelineRow(target);
+    row?.scrollIntoView({ behavior: "smooth", block: "center" });
     target.classList.remove("highlight-flash");
     void target.offsetWidth;
     target.classList.add("highlight-flash");
@@ -934,7 +937,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     setDeleteConfirmId(null);
     const el = document.querySelector<HTMLElement>(`[data-msg-anim="${id}"]`);
     try {
-      if (el) await disintegrate(el);
+      if (el?.getClientRects().length) await disintegrate(el);
       await deleteGroupMessage(groupId, id);
       setMessages((previous) => previous.filter((message) => message.id !== id));
     } catch (err) {
@@ -1649,69 +1652,61 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
             const { m } = row;
             const isMine = m.senderId === myUid;
             const selectable = isMine && !m.pending;
-
-            if (m.type === "poll" && m.poll && myUid) {
-              return (
-                <SelectableShell
-                  key={m.id}
-                  store={store}
-                  id={m.id}
-                  selectable={selectable}
-                >
-                  <GroupPollRow
-                    m={m}
-                    groupId={gid}
-                    myUid={myUid}
-                    isMine={isMine}
-                    isFirstInGroup={row.isFirstInGroup}
-                    onReply={handleReply}
-                    onOpenMenu={openMsgMenu}
-                  />
-                </SelectableShell>
-              );
-            }
-
             const isPickerOpen = pickerOpenId === m.id;
+
             return (
-              <SelectableShell
-                key={m.id}
-                store={store}
-                id={m.id}
-                selectable={selectable}
+              <TimelineRowViewport
+                key={`${gid}/${m.id}`}
+                observe={observeTimelineRow}
+                keepRendered={editingId === m.id || isPickerOpen}
               >
-                <GroupMessageRow
-                  m={m}
-                  myUid={myUid}
-                  isMine={isMine}
-                  isRead={
-                    isMine &&
-                    !m.pending &&
-                    (m.readBy || []).some(
-                      (uid: string) =>
-                        uid !== m.senderId && memberIdSet.has(uid)
-                    )
-                  }
-                  isFirstInGroup={row.isFirstInGroup}
-                  isLastInGroup={row.isLastInGroup}
-                  isPickerOpen={isPickerOpen}
-                  pickerExpanded={isPickerOpen && pickerExpanded}
-                  isPinned={pinnedIds.has(m.id)}
-                  isEditing={editingId === m.id}
-                  animate={!!m.pending || freshIds.has(m.id)}
-                  priority={row.priority}
-                  onReply={handleReply}
-                  onOpenPicker={openPicker}
-                  onExpandPicker={expandPicker}
-                  onOpenMenu={openMsgMenu}
-                  onReact={handleReact}
-                  onScrollToMessage={scrollToMessage}
-                  onOpenLightbox={openLightbox}
-                  onMediaLoad={handleMediaLoad}
-                  onSubmitEdit={submitEdit}
-                  onCancelEdit={cancelEdit}
-                  onRetry={retryMessage}
-                />
-              </SelectableShell>
+                <SelectableShell store={store} id={m.id} selectable={selectable}>
+                  {m.type === "poll" && m.poll && myUid ? (
+                    <GroupPollRow
+                      m={m}
+                      groupId={gid}
+                      myUid={myUid}
+                      isMine={isMine}
+                      isFirstInGroup={row.isFirstInGroup}
+                      onReply={handleReply}
+                      onOpenMenu={openMsgMenu}
+                    />
+                  ) : (
+                    <GroupMessageRow
+                      m={m}
+                      myUid={myUid}
+                      isMine={isMine}
+                      isRead={
+                        isMine &&
+                        !m.pending &&
+                        (m.readBy || []).some(
+                          (uid: string) =>
+                            uid !== m.senderId && memberIdSet.has(uid)
+                        )
+                      }
+                      isFirstInGroup={row.isFirstInGroup}
+                      isLastInGroup={row.isLastInGroup}
+                      isPickerOpen={isPickerOpen}
+                      pickerExpanded={isPickerOpen && pickerExpanded}
+                      isPinned={pinnedIds.has(m.id)}
+                      isEditing={editingId === m.id}
+                      animate={!!m.pending || freshIds.has(m.id)}
+                      priority={row.priority}
+                      onReply={handleReply}
+                      onOpenPicker={openPicker}
+                      onExpandPicker={expandPicker}
+                      onOpenMenu={openMsgMenu}
+                      onReact={handleReact}
+                      onScrollToMessage={scrollToMessage}
+                      onOpenLightbox={openLightbox}
+                      onMediaLoad={handleMediaLoad}
+                      onSubmitEdit={submitEdit}
+                      onCancelEdit={cancelEdit}
+                      onRetry={retryMessage}
+                    />
+                  )}
+                </SelectableShell>
+              </TimelineRowViewport>
             );
           })}
 

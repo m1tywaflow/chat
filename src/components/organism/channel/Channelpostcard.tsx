@@ -544,7 +544,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
     if (isStickerPost) {
         return (
             <div
-                id={`channel-post-${postId}`}
+                data-channel-post-card
                 ref={setRootRef}
                 data-sticker="true"
                 onContextMenu={handleContextMenu}
@@ -600,7 +600,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
 
     return (
         <div
-            id={`channel-post-${postId}`}
+            data-channel-post-card
             ref={setRootRef}
             onContextMenu={handleContextMenu}
             className={`relative group w-full max-w-[380px] rounded-2xl border overflow-visible shadow-sm shadow-black/20 transition-colors ${isPinned ? "border-[#7c5cff]/40" : "border-white/[0.08]"

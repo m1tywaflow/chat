@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+[data-timeline-offscreen]:not([data-timeline-active], :focus-within) {
+  height: var(--timeline-row-height);
+}
+[data-timeline-offscreen]:not([data-timeline-active], :focus-within) > div {
+  display: none;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

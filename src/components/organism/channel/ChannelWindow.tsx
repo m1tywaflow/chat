@@ -71,6 +71,7 @@ import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import ChannelPostCard from "./Channelpostcard";
+import { TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import ChannelComposer from "./Channelcomposer";
 import GroupSearchBar from "../group/GroupSearchBar";
 import SelectableShell from "../group/SelectableShell";
@@ -175,7 +176,7 @@ const PollPostRow = memo(function PollPostRow({
 
   return (
     <div
-      id={`channel-post-${postId}`}
+      data-channel-post-card
       ref={setRef}
       onContextMenu={handleContextMenu}
       className="flex justify-start"
@@ -343,6 +344,7 @@ const PostContextMenu = memo(function PostContextMenu({
 });
 
 interface PostRowsProps {
+  scrollRoot: React.RefObject<HTMLDivElement | null>;
   rows: Row[];
   store: SelectionStore;
   isOwner: boolean;
@@ -369,6 +371,7 @@ interface PostRowsProps {
 }
 
 const PostRows = memo(function PostRows({
+  scrollRoot,
   rows,
   store,
   isOwner,
@@ -393,6 +396,7 @@ const PostRows = memo(function PostRows({
   onToggleCustomPicker,
   onMediaLoad,
 }: PostRowsProps) {
+  const observeViewport = useTimelineRowViewport(scrollRoot);
   return (
     <>
       {rows.map((row) => {
@@ -407,59 +411,50 @@ const PostRows = memo(function PostRows({
         }
         const p = row.post;
 
-        if (p.type === "poll" && p.poll) {
-          return (
-            <SelectableShell
-              key={p.id}
-              store={store}
-              id={p.id}
-              selectable={isOwner}
-              inset
-            >
-              <PollPostRow
-                post={p}
-                myUid={myUid}
-                channelId={channelId}
-                onObserve={onObserve}
-                onContextMenu={onContextMenu}
-              />
-            </SelectableShell>
-          );
-        }
-
         return (
-          <SelectableShell
+          <TimelineRowViewport
             key={p.id}
-            store={store}
-            id={p.id}
-            selectable={isOwner}
-            inset
+            id={`channel-post-${p.id}`}
+            observe={observeViewport}
+            keepRendered={editingPostId === p.id || pickerOpenId === p.id || reactionPickerOpenId === p.id}
           >
-            <ChannelPostCard
-              post={p}
-              channelName={channelName}
-              myUid={myUid}
-              isOwner={isOwner}
-              isPinned={pinnedIds.has(p.id)}
-              isEditing={editingPostId === p.id}
-              isPickerOpen={pickerOpenId === p.id}
-              isCustomPickerOpen={reactionPickerOpenId === p.id}
-              priority={row.priority}
-              animate={freshIds.has(p.id)}
-              onObserve={onObserve}
-              onContextMenu={onContextMenu}
-              onStartEdit={onStartEdit}
-              onSaveEdit={onSaveEdit}
-              onCancelEdit={onCancelEdit}
-              onDelete={onDelete}
-              onOpenLightbox={onOpenLightbox}
-              onReact={onReact}
-              onOpenComments={onOpenComments}
-              onTogglePicker={onTogglePicker}
-              onToggleCustomPicker={onToggleCustomPicker}
-              onMediaLoad={onMediaLoad}
-            />
-          </SelectableShell>
+            <SelectableShell store={store} id={p.id} selectable={isOwner} inset>
+              {p.type === "poll" && p.poll ? (
+                <PollPostRow
+                  post={p}
+                  myUid={myUid}
+                  channelId={channelId}
+                  onObserve={onObserve}
+                  onContextMenu={onContextMenu}
+                />
+              ) : (
+                <ChannelPostCard
+                  post={p}
+                  channelName={channelName}
+                  myUid={myUid}
+                  isOwner={isOwner}
+                  isPinned={pinnedIds.has(p.id)}
+                  isEditing={editingPostId === p.id}
+                  isPickerOpen={pickerOpenId === p.id}
+                  isCustomPickerOpen={reactionPickerOpenId === p.id}
+                  priority={row.priority}
+                  animate={freshIds.has(p.id)}
+                  onObserve={onObserve}
+                  onContextMenu={onContextMenu}
+                  onStartEdit={onStartEdit}
+                  onSaveEdit={onSaveEdit}
+                  onCancelEdit={onCancelEdit}
+                  onDelete={onDelete}
+                  onOpenLightbox={onOpenLightbox}
+                  onReact={onReact}
+                  onOpenComments={onOpenComments}
+                  onTogglePicker={onTogglePicker}
+                  onToggleCustomPicker={onToggleCustomPicker}
+                  onMediaLoad={onMediaLoad}
+                />
+              )}
+            </SelectableShell>
+          </TimelineRowViewport>
         );
       })}
     </>
@@ -1039,9 +1034,9 @@ export default function ChannelWindow({
     const id = deleteConfirmId;
     setDeleteConfirmId(null);
     setPostDeleteFailed(false);
-    const el = document.getElementById(`channel-post-${id}`);
+    const el = postElsRef.current.get(id);
     try {
-      if (el) {
+      if (el?.getClientRects().length) {
         await disintegrate(el).catch((err) => console.error("Delete animation failed:", err));
       }
       await deleteChannelPost(channelId, id);
@@ -1069,7 +1064,7 @@ export default function ChannelWindow({
     const rootRect = scrollContainerRef.current?.getBoundingClientRect();
     let animatedCount = 0;
     const items = ids.map((id) => {
-      const el = document.getElementById(`channel-post-${id}`);
+      const el = postElsRef.current.get(id);
       let animate = false;
       if (el && rootRect && animatedCount < MAX_ANIMATED_DELETES) {
         const rect = el.getBoundingClientRect();
@@ -1124,10 +1119,10 @@ export default function ChannelWindow({
     const el = document.getElementById(`channel-post-${postId}`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.classList.remove("highlight-flash");
+    el.classList.remove("channel-post-highlight");
     void el.offsetWidth;
-    el.classList.add("highlight-flash");
-    setTimeout(() => el.classList.remove("highlight-flash"), 1500);
+    el.classList.add("channel-post-highlight");
+    setTimeout(() => el.classList.remove("channel-post-highlight"), 1500);
   }, []);
 
   const goToGalleryMessage = useGalleryMessageJump({
@@ -1400,6 +1395,8 @@ export default function ChannelWindow({
           )}
         <div className="flex flex-col gap-3">
           <PostRows
+            key={channelId}
+            scrollRoot={scrollContainerRef}
             rows={rows}
             store={store}
             isOwner={isOwner}
