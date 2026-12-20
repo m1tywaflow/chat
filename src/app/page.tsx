@@ -6,6 +6,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import MainSection from "@/components/organism/main/mainSec";
 import AppLoader from "@/components/UI/AppLoader";
 import { MessageReminders } from "@/components/organism/message-reminders/MessageReminders";
+import MessageLinkOpener from "@/components/organism/main/MessageLinkOpener";
+import { isMessageLinkHash } from "@/lib/message-links";
 
 export default function Home() {
   const router = useRouter();
@@ -13,7 +15,8 @@ export default function Home() {
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
-      router.replace("/login");
+      const { hash } = window.location;
+      router.replace(isMessageLinkHash(hash) ? `/login${hash}` : "/login");
     }
   }, [loading, isAuthenticated, router]);
 
@@ -23,6 +26,7 @@ export default function Home() {
 
   return (
     <MessageReminders key={firebaseUser.uid} uid={firebaseUser.uid}>
+      <MessageLinkOpener uid={firebaseUser.uid} />
       <MainSection />
     </MessageReminders>
   );

@@ -41,6 +41,7 @@ import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { auth, db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/auth-store";
 import { groupPreview } from "@/lib/conversationPreview";
+import CopyMessageLink from "@/components/atoms/CopyMessageLink";
 import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
@@ -1289,6 +1290,11 @@ function GroupWindowInner({ groupId, myUid }: { groupId: string | null; myUid: s
                 <Copy size={14} className="text-zinc-500" />
                 {copiedId === currentMsgMenu.id ? "Copied!" : "Copy text"}
               </button>
+            )}
+            {!currentMsgMenu.pending && !currentMsgMenu.deleted && (
+              <CopyMessageLink key={currentMsgMenu.id}
+                target={{ source: { type: "group", id: gid }, messageId: currentMsgMenu.id }}
+                className="ctx-item text-zinc-300" />
             )}
             <button
               className="ctx-item text-zinc-300"

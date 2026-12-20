@@ -5,6 +5,7 @@ import {
 import { db } from "@/lib/firebase";
 import { getMessageTime } from "@/lib/messageSearchDates";
 import { matchMessageText } from "@/lib/messageSearchText";
+import type { MessageTarget } from "@/lib/message-links";
 import type { ConversationItem } from "@/lib/mergeConversations";
 
 export type MessageSearchSource = { type: ConversationItem["type"]; id: string; title: string };
@@ -19,7 +20,7 @@ type Cursor = { source: MessageSearchSource; after?: QueryDocumentSnapshot };
 const PAGE_SIZE = 50;
 const CONCURRENCY = 6;
 
-function messageCollection({ type, id }: MessageSearchSource) {
+function messageCollection({ type, id }: MessageTarget["source"]) {
   const [parent, child] = type === "channel" ? ["channels", "posts"]
     : type === "group" ? ["groups", "messages"] : ["chats", "messages"];
   return collection(db, parent, id, child);
@@ -81,7 +82,7 @@ export function createGlobalMessageSearch(sources: MessageSearchSource[], term: 
   };
 }
 
-export async function searchResultStillAvailable({ source, messageId }: MessageSearchResult) {
+export async function searchResultStillAvailable({ source, messageId }: MessageTarget) {
   const snapshot = await getDocFromServer(doc(messageCollection(source), messageId));
   return snapshot.exists() && !snapshot.data().deleted;
 }

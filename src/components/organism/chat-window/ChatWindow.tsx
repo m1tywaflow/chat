@@ -1925,6 +1925,8 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import { chatPreview } from "@/lib/conversationPreview";
+import CopyMessageLink from "@/components/atoms/CopyMessageLink";
+import type { MessageTarget } from "@/lib/message-links";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
@@ -2210,6 +2212,7 @@ interface MessageContextMenuProps {
   isSaved: boolean;
   isPinned: boolean;
   copied: boolean;
+  linkTarget?: MessageTarget;
   onEdit: (m: any) => void;
   onReply: (m: any) => void;
   onCopy: (m: any) => void;
@@ -2227,6 +2230,7 @@ function MessageContextMenu({
   isSaved,
   isPinned,
   copied,
+  linkTarget,
   onEdit,
   onReply,
   onCopy,
@@ -2288,6 +2292,7 @@ function MessageContextMenu({
           {copied ? "Copied!" : "Copy text"}
         </button>
       )}
+      {linkTarget && <CopyMessageLink target={linkTarget} className="ctx-item text-zinc-300" />}
       <button className="ctx-item text-zinc-300" onClick={() => onPin(message)}>
         {isPinned ? (
           <PinOff size={14} className="text-zinc-500" />
@@ -3636,6 +3641,9 @@ export default function ChatWindow() {
           isSaved={isSaved}
           isPinned={pinnedIds.has(currentMsgMenu.id)}
           copied={copiedId === currentMsgMenu.id}
+          linkTarget={!currentMsgMenu.pending && !currentMsgMenu.deleted
+            ? { source: { type: "chat", id: chatId }, messageId: currentMsgMenu.id }
+            : undefined}
           onEdit={startEdit}
           onReply={menuReply}
           onCopy={handleCopy}

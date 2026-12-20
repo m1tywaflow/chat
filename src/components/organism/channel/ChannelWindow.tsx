@@ -68,6 +68,7 @@ import {
 } from "@/lib/conversationTimeline";
 import { auth, db } from "@/lib/firebase";
 import { channelPreview, getChannelPreviewSummary, rememberChannelPreviewSummary } from "@/lib/conversationPreview";
+import CopyMessageLink from "@/components/atoms/CopyMessageLink";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
@@ -193,6 +194,7 @@ const PollPostRow = memo(function PollPostRow({
 });
 
 interface PostContextMenuProps {
+  channelId: string;
   post: ChannelPost;
   x: number;
   y: number;
@@ -208,6 +210,7 @@ interface PostContextMenuProps {
 }
 
 const PostContextMenu = memo(function PostContextMenu({
+  channelId,
   post,
   x,
   y,
@@ -320,6 +323,10 @@ const PostContextMenu = memo(function PostContextMenu({
         <Forward size={14} className="text-zinc-400" />
         Forward
       </button>
+      <CopyMessageLink
+        target={{ source: { type: "channel", id: channelId }, messageId: post.id }}
+        className={MENU_ITEM_CLASS}
+      />
 
       {isOwner && (
         <button onClick={() => onSelect(post.id)} className={MENU_ITEM_CLASS}>
@@ -1460,6 +1467,7 @@ export default function ChannelWindow({
       {postMenu && menuPost && (
         <PostContextMenu
           key={`${postMenu.postId}:${postMenu.x}:${postMenu.y}`}
+          channelId={channelId}
           post={menuPost}
           x={postMenu.x}
           y={postMenu.y}

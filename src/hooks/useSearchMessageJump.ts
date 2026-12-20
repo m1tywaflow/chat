@@ -3,16 +3,16 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { openConversation } from "@/lib/mergeConversations";
-import type { MessageSearchResult, MessageSearchSource } from "@/lib/firestore/globalMessageSearch";
+import type { MessageTarget } from "@/lib/message-links";
 import type { GalleryMessageJump } from "./useGalleryMessageJump";
 
-type Request = Pick<MessageSearchResult, "source" | "messageId"> & {
+type Request = MessageTarget & {
   finish: (found: boolean) => void;
 };
 
 const useJumpRequest = create<{ request: Request | null }>(() => ({ request: null }));
 
-export function openSearchMessage(result: MessageSearchResult, signal: AbortSignal): Promise<boolean> {
+export function openSearchMessage(result: MessageTarget, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false);
   useJumpRequest.getState().request?.finish(false);
   openConversation(result.source.type, result.source.id);
@@ -37,7 +37,7 @@ export function openSearchMessage(result: MessageSearchResult, signal: AbortSign
 }
 
 export function useSearchMessageJump(
-  type: MessageSearchSource["type"],
+  type: MessageTarget["source"]["type"],
   conversationId: string | null,
   ready: boolean,
   jump: GalleryMessageJump,

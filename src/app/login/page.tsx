@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { loginUser } from "@/lib/auth";
 import Link from "next/link";
 import Image from "next/image";
+import { isMessageLinkHash } from "@/lib/message-links";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,7 +23,9 @@ export default function LoginPage() {
 
     try {
       await loginUser(username, password);
-      router.push("/");
+      const { hash } = window.location;
+      if (isMessageLinkHash(hash)) router.replace(`/${hash}`);
+      else router.push("/");
     } catch {
       setError("Incorrect username or password");
     } finally {
