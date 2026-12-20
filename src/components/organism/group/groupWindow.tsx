@@ -39,7 +39,8 @@ import { forwardMessageToChat } from "@/lib/firestore/chats";
 import { forwardMessageToChannel } from "@/lib/firestore/channels";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { auth, db } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
+import { useAuthStore } from "@/store/auth-store";
+import { groupPreview } from "@/lib/conversationPreview";
 import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
@@ -260,10 +261,11 @@ function buildPinText(m: any): string {
 
 export default function GroupWindow() {
   const groupId = useGroupStore((s) => s.activeGroupId);
-  return <GroupWindowInner key={groupId ?? "none"} groupId={groupId} />;
+  const myUid = useAuthStore((s) => s.firebaseUser?.uid ?? null);
+  return <GroupWindowInner key={`${myUid}/${groupId}`} groupId={groupId} myUid={myUid} />;
 }
 
-function GroupWindowInner({ groupId }: { groupId: string | null }) {
+function GroupWindowInner({ groupId, myUid }: { groupId: string | null; myUid: string | null }) {
   const setActiveGroup = useGroupStore((s) => s.setActiveGroup);
   const group = useGroupStore(
     (s) => s.groups.find((g) => g.id === s.activeGroupId) ?? null
@@ -281,10 +283,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
     );
   }, [group?.members]);
 
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<any[]>(() => groupPreview.get(myUid, group?.id ?? null) ?? EMPTY_MESSAGES);
   const [messagesGroupId, setMessagesGroupId] = useState<string | null>(null);
   const groupOutbox = useGroupOutbox((state) => state.messages);
-  const [myUid, setMyUid] = useState<string | null>(null);
   const pendingMessages = useMemo(() => groupOutbox.filter((message) => message.groupId === groupId && message.senderId === myUid), [groupOutbox, groupId, myUid]);
   const retryMessage = useCallback((id: string) => {
     if (group) void retryGroupOutboxMessage(id, group.members);
@@ -334,7 +335,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   const myUidRef = useRef<string | null>(null);
   const confirmedMessageIdsRef = useRef<Set<string>>(new Set());
   const receivedSnapshotRef = useRef(false);
-  const scrollIntentRef = useRef<"initial" | "follow" | "force" | null>(null);
+  const scrollIntentRef = useRef<"initial" | "follow" | "force" | null>(messages.length ? "initial" : null);
   const dragCounter = useRef(0);
   const isLoadingOlderRef = useRef(false);
   const reachedStartRef = useRef(false);
@@ -365,10 +366,6 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }, [scrollLocked]);
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (u) => setMyUid(u?.uid || null));
-  }, []);
-
-  useEffect(() => {
     if (!myUid) return;
     const unsub = onSnapshot(
       doc(db, "users", myUid),
@@ -383,8 +380,9 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }, [myUid]);
 
   useEffect(() => {
-    if (!groupId) return;
-    const unsub = subscribeToGroupMessages(groupId, (msgs, hasMore) => {
+    if (!groupId || !myUid) return;
+    const unsub = subscribeToGroupMessages(groupId, (msgs, hasMore, hasPendingWrites) => {
+      if (auth.currentUser?.uid !== myUid) return;
       const prevIds = confirmedMessageIdsRef.current;
       const nextIds = new Set<string>(msgs.map((m) => m.id));
       const newMessages = msgs.filter((m) => !prevIds.has(m.id));
@@ -393,7 +391,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
       receivedSnapshotRef.current = true;
 
       if (isInitialSnapshot) {
-        scrollIntentRef.current = "initial";
+        scrollIntentRef.current = isNearBottom.current ? "initial" : null;
       } else {
         if (newMessages.length > 0 && isNearBottom.current) {
           scrollIntentRef.current = "follow";
@@ -414,11 +412,18 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
       }
 
       setHasMoreMessages(reachedStartRef.current ? false : hasMore);
-      setMessages((previous) => mergeLiveTimeline(previous, msgs, prevIds, hasMore));
+      if (!hasPendingWrites) groupPreview.remember(myUid, groupId, msgs);
+      setMessages((previous) => isInitialSnapshot ? msgs : mergeLiveTimeline(previous, msgs, prevIds, hasMore));
       setMessagesGroupId(groupId);
+    }, undefined, (error) => {
+      if (auth.currentUser?.uid !== myUid || !("code" in error) || error.code !== "permission-denied") return;
+      groupPreview.remember(myUid, groupId, []);
+      setMessages(EMPTY_MESSAGES);
+      setMessagesGroupId(null);
+      setHasMoreMessages(false);
     });
     return () => unsub();
-  }, [groupId]);
+  }, [groupId, myUid]);
 
   useEffect(() => {
     if (messagesGroupId !== groupId || !pendingMessages.length) return;
@@ -1041,7 +1046,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
   }
 
   const rows = useMemo<Row[]>(() => {
-    const confirmed = messagesGroupId === groupId ? messages : EMPTY_MESSAGES;
+    const confirmed = messages;
     const confirmedIds = new Set(confirmed.map((message) => message.id));
     const all = [...confirmed, ...pendingMessages.filter((message) => !confirmedIds.has(message.id))].filter((m) => !m.deleted);
     const dates = all.map((m) => toDate(m.createdAt));
@@ -1079,7 +1084,7 @@ function GroupWindowInner({ groupId }: { groupId: string | null }) {
       });
     });
     return out;
-  }, [messages, messagesGroupId, groupId, pendingMessages]);
+  }, [messages, pendingMessages]);
 
   const pinnedIds = useMemo(
     () => new Set(pinnedMessages.map((p) => p.id)),

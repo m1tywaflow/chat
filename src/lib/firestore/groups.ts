@@ -27,7 +27,7 @@ import type { Group, GroupMessage } from "@/types/group";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { extractMentionUsernames } from "@/lib/mentions";
-import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { createTimelineSnapshotReader, readCachedTimeline } from "./timelineSnapshot";
 import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 
 const groupsCol = collection(db, "groups");
@@ -147,24 +147,32 @@ export function subscribeToUserGroups(
 
 const GROUP_MESSAGES_PAGE_SIZE = 50;
 
-export function subscribeToGroupMessages(
-  groupId: string,
-  callback: (messages: GroupMessage[], hasMore: boolean) => void,
-  pageSize: number = GROUP_MESSAGES_PAGE_SIZE,
-  onError?: (error: Error) => void
-): () => void {
-  const q = query(
+function recentGroupMessagesQuery(groupId: string, pageSize: number) {
+  return query(
     collection(db, "groups", groupId, "messages"),
     orderBy("createdAt", "desc"),
     orderBy(documentId(), "desc"),
     limit(pageSize)
   );
+}
+
+export function readCachedGroupMessages(groupId: string, pageSize: number) {
+  return readCachedTimeline<GroupMessage>(recentGroupMessagesQuery(groupId, pageSize));
+}
+
+export function subscribeToGroupMessages(
+  groupId: string,
+  callback: (messages: GroupMessage[], hasMore: boolean, hasPendingWrites: boolean) => void,
+  pageSize: number = GROUP_MESSAGES_PAGE_SIZE,
+  onError?: (error: Error) => void
+): () => void {
+  const q = recentGroupMessagesQuery(groupId, pageSize);
 
   const readSnapshot = createTimelineSnapshotReader<GroupMessage>();
   return subscribeToSearchableTimeline(
     q, `group:${groupId}`, pageSize,
     (snap) => {
-      callback(readSnapshot(snap).reverse(), snap.size === pageSize);
+      callback(readSnapshot(snap).reverse(), snap.size === pageSize, snap.metadata.hasPendingWrites);
     },
     (error) => onError?.(error)
   );

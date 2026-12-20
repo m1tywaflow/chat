@@ -8,7 +8,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useConversationArchive } from "@/hooks/useConversationArchive";
 import { conversationKey, mergePinOrder, partitionConversations } from "@/lib/conversationArchive";
 import { setLocalSearchSources, supportsLocalMessageSearch } from "@/lib/localMessageSearch";
-import { warmChatPreview } from "@/lib/recentChatPreview";
+import { channelPreview, chatPreview, groupPreview, setChannelPreviewSummaries } from "@/lib/conversationPreview";
 import {
   subscribeToUserChats,
   type IncomingPersonalMessage,
@@ -207,7 +207,10 @@ export default function SideBar() {
     if (!firebaseUser) return;
     const unsub = subscribeToMyChannels(
       firebaseUser.uid,
-      setMyChannels,
+      (channels) => {
+        setChannelPreviewSummaries(firebaseUser.uid, channels);
+        setMyChannels(channels);
+      },
       () => setChannelsLoadedFor(firebaseUser.uid)
     );
     return unsub;
@@ -488,22 +491,26 @@ export default function SideBar() {
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
   const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
   const searchReady = chatsLoaded && channelsLoaded && groupsLoaded;
-  const warmedForRef = useRef<string | null>(null);
+  const warmedForRef = useRef({ uid: null as string | null, types: new Set<string>() });
 
   useEffect(() => {
-    const uid = firebaseUser?.uid;
-    if (!uid) {
-      warmedForRef.current = null;
-      return;
+    const uid = firebaseUser?.uid ?? null;
+    if (warmedForRef.current.uid !== uid) warmedForRef.current = { uid, types: new Set() };
+    if (!uid) return;
+    const candidates = [...pinnedList, ...mergedList];
+    for (const [type, ready, cache] of [
+      ["chat", chatsLoaded, chatPreview],
+      ["group", groupsLoaded, groupPreview],
+      ["channel", channelsLoaded, channelPreview],
+    ] as const) {
+      if (!ready || warmedForRef.current.types.has(type)) continue;
+      const recent = candidates.filter((item) => item.type === type &&
+        (item.type !== "chat" || !item.data.isSaved)).slice(0, 3);
+      if (!recent.length) continue;
+      warmedForRef.current.types.add(type);
+      for (const item of recent) void cache.warm(uid, item.id);
     }
-    if (!chatsLoaded || warmedForRef.current === uid) return;
-    const previewChats = [...pinnedList, ...mergedList]
-      .filter((item) => item.type === "chat" && !item.data.isSaved)
-      .slice(0, 3);
-    if (!previewChats.length) return;
-    warmedForRef.current = uid;
-    for (const chat of previewChats) void warmChatPreview(uid, chat.id);
-  }, [firebaseUser, chatsLoaded, pinnedList, mergedList]);
+  }, [firebaseUser, chatsLoaded, groupsLoaded, channelsLoaded, pinnedList, mergedList]);
   const localMessageSearch = supportsLocalMessageSearch();
   const searchSources = useMemo<SidebarSearchConversation[]>(() => {
     if ((!searchOpen && !localMessageSearch) || !searchReady) return [];
@@ -583,11 +590,22 @@ export default function SideBar() {
       item.type === "group" &&
       (item.data as Group).ownerId === firebaseUser?.uid;
 
+    function warmConversation() {
+      preloadImage(conversationAvatar(item), "auto");
+      if (!firebaseUser) return;
+      if (item.type === "group" && groupsLoaded && item.id !== activeGroupId) {
+        void groupPreview.warm(firebaseUser.uid, item.id);
+      }
+      if (item.type === "channel" && channelsLoaded && item.id !== activeChannelId) {
+        void channelPreview.warm(firebaseUser.uid, item.id);
+      }
+    }
+
     return (
       <div
         key={conversationKey(item)}
-        onPointerEnter={() => preloadImage(conversationAvatar(item), "auto")}
-        onFocus={() => preloadImage(conversationAvatar(item), "auto")}
+        onPointerEnter={warmConversation}
+        onFocus={warmConversation}
         draggable={pinned}
         onDragStart={() => pinned && setDraggedId(item.id)}
         onDragOver={(e) => {

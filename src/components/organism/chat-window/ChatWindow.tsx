@@ -1924,7 +1924,7 @@ import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 
 import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
-import { discardChatPreview, getChatPreview, rememberChatPreview } from "@/lib/recentChatPreview";
+import { chatPreview } from "@/lib/conversationPreview";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
@@ -2685,7 +2685,7 @@ export default function ChatWindow() {
   }, []);
 
   useLayoutEffect(() => {
-    const preview = getChatPreview(myUid, chatId);
+    const preview = chatPreview.get(myUid, chatId);
     setMessages(preview ?? []);
     setMessageScope(preview ? `${chatId}:${myUid}` : null);
     setProfileOpen(false);
@@ -2765,7 +2765,7 @@ export default function ChatWindow() {
           }
         }
 
-        if (!hasPendingWrites) rememberChatPreview(myUid, chatId, msgs);
+        if (!hasPendingWrites) chatPreview.remember(myUid, chatId, msgs);
         setMessages((previous) => isFirstLoadForThisChat ? msgs : mergeLiveTimeline(previous, msgs, prevIds, hasMore));
         setMessageScope(`${chatId}:${myUid}`);
 
@@ -2774,7 +2774,7 @@ export default function ChatWindow() {
       (error) => {
         if (activeChatIdRef.current === chatId && auth.currentUser?.uid === myUid) {
           if ("code" in error && error.code === "permission-denied") {
-            discardChatPreview(myUid, chatId);
+            chatPreview.remember(myUid, chatId, []);
             setMessages([]);
             setMessageScope(null);
             setLoadedChatId(null);

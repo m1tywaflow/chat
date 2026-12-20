@@ -26,7 +26,7 @@ import { FirebaseError } from "firebase/app";
 import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
-import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { createTimelineSnapshotReader, readCachedTimeline } from "./timelineSnapshot";
 import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 import {
   Channel,
@@ -306,20 +306,29 @@ export function subscribeToMyChannels(
 
 const CHANNEL_POSTS_PAGE_SIZE = 50;
 
-export function subscribeToChannelPosts(
-  channelId: string,
-  callback: (posts: ChannelPost[], hasMore: boolean) => void
-) {
-  const q = query(
+function recentChannelPostsQuery(channelId: string, pageSize: number) {
+  return query(
     collection(db, "channels", channelId, "posts"),
     orderBy("createdAt", "desc"),
     orderBy(documentId(), "desc"),
-    limit(CHANNEL_POSTS_PAGE_SIZE)
+    limit(pageSize)
   );
+}
+
+export function readCachedChannelPosts(channelId: string, pageSize: number) {
+  return readCachedTimeline<ChannelPost>(recentChannelPostsQuery(channelId, pageSize));
+}
+
+export function subscribeToChannelPosts(
+  channelId: string,
+  callback: (posts: ChannelPost[], hasMore: boolean, hasPendingWrites: boolean) => void,
+  onError?: (error: Error) => void
+) {
+  const q = recentChannelPostsQuery(channelId, CHANNEL_POSTS_PAGE_SIZE);
   const readSnapshot = createTimelineSnapshotReader<ChannelPost>();
   return subscribeToSearchableTimeline(q, `channel:${channelId}`, CHANNEL_POSTS_PAGE_SIZE, (snap) => {
-    callback(readSnapshot(snap), snap.size === CHANNEL_POSTS_PAGE_SIZE);
-  });
+    callback(readSnapshot(snap), snap.size === CHANNEL_POSTS_PAGE_SIZE, snap.metadata.hasPendingWrites);
+  }, onError);
 }
 
 export async function loadOlderChannelPosts(

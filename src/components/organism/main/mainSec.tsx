@@ -192,7 +192,7 @@ export default function MainSection() {
             <div className={activeCommentsPostId ? "h-full invisible" : "h-full"} inert={!!activeCommentsPostId}>
               <ChatStickerLayout>
                 <ChannelWindow
-                  key={activeChannelId}
+                  key={`${firebaseUser.uid}/${activeChannelId}`}
                   channelId={activeChannelId}
                   myUid={firebaseUser.uid}
                   isFeedVisible={!activeCommentsPostId}

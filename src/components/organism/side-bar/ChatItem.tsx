@@ -14,7 +14,7 @@ import {
 } from "@/store/theme-store";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { openConversation } from "@/lib/mergeConversations";
-import { warmChatPreview } from "@/lib/recentChatPreview";
+import { chatPreview } from "@/lib/conversationPreview";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import SmoothImage from "@/components/UI/SmoothImage";
 import { avatarThumb } from "@/lib/avatarThumb";
@@ -209,7 +209,7 @@ function ChatItem({ chat, pinned }: Props) {
   }
 
   function warmHistory() {
-    if (myUid && !isSaved && !isActive) void warmChatPreview(myUid, chat.id);
+    if (myUid && !isSaved && !isActive) void chatPreview.warm(myUid, chat.id);
   }
 
   return (

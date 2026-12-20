@@ -8,7 +8,6 @@ import {
   orderBy,
   documentId,
   getDocs,
-  getDocsFromCache,
   updateDoc,
   serverTimestamp,
   increment,
@@ -30,7 +29,7 @@ import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { extractMentionUsernames } from "@/lib/mentions";
 import { getUserById } from "@/lib/firestore/users";
-import { createTimelineSnapshotReader } from "./timelineSnapshot";
+import { createTimelineSnapshotReader, readCachedTimeline } from "./timelineSnapshot";
 import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 import {
   ensureSavedChat,
@@ -200,11 +199,8 @@ function recentChatMessagesQuery(chatId: string, pageSize: number) {
   );
 }
 
-export async function readCachedChatMessages(chatId: string, pageSize: number) {
-  const snapshot = await getDocsFromCache(recentChatMessagesQuery(chatId, pageSize));
-  return snapshot.docs.filter((item) => !item.metadata.hasPendingWrites)
-    .map((item) => ({ ...item.data(), id: item.id }))
-    .reverse();
+export function readCachedChatMessages(chatId: string, pageSize: number) {
+  return readCachedTimeline(recentChatMessagesQuery(chatId, pageSize));
 }
 
 export function subscribeToMessages(

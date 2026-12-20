@@ -67,6 +67,7 @@ import {
   restoreTimelineAnchor, type TimelineAnchor,
 } from "@/lib/conversationTimeline";
 import { auth, db } from "@/lib/firebase";
+import { channelPreview, getChannelPreviewSummary, rememberChannelPreviewSummary } from "@/lib/conversationPreview";
 import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
@@ -482,9 +483,10 @@ export default function ChannelWindow({
       : "rgba(255, 255, 255, 0.06)",
   };
 
-  const [channel, setChannel] = useState<Channel | null>(null);
-  const [posts, setPosts] = useState<ChannelPost[]>([]);
+  const [channel, setChannel] = useState<Channel | null>(() => getChannelPreviewSummary(myUid, channelId) ?? null);
+  const [posts, setPosts] = useState<ChannelPost[]>(() => channel ? channelPreview.get(myUid, channelId) ?? EMPTY_POSTS : EMPTY_POSTS);
   const [postsChannelId, setPostsChannelId] = useState<string | null>(null);
+  const isLiveFeedVisible = isWindowVisible && postsChannelId === channelId;
   const [hasMorePosts, setHasMorePosts] = useState(false);
   const [isLoadingOlderPosts, setIsLoadingOlderPosts] = useState(false);
   const [isSub, setIsSub] = useState(false);
@@ -520,7 +522,7 @@ export default function ChannelWindow({
   const isNearBottomRef = useRef(true);
   const knownPostIdsRef = useRef<Set<string>>(new Set());
   const hasReceivedPostsSnapshotRef = useRef(false);
-  const scrollIntentRef = useRef<"initial" | "follow" | "force" | null>(null);
+  const scrollIntentRef = useRef<"initial" | "follow" | "force" | null>(posts.length ? "initial" : null);
   const viewObserverRef = useRef<IntersectionObserver | null>(null);
   const postElsRef = useRef<Map<string, HTMLElement>>(new Map());
   const viewTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
@@ -529,7 +531,7 @@ export default function ChannelWindow({
   const viewedIdsRef = useRef<Set<string>>(new Set());
   const channelIdRef = useRef(channelId);
   const myUidRef = useRef(myUid);
-  const visibleRef = useRef(isWindowVisible);
+  const visibleRef = useRef(isLiveFeedVisible);
   const olderRequestRef = useRef<symbol | null>(null);
   const loadOlderRef = useRef<() => Promise<void>>(async () => { });
   const postsRef = useRef<ChannelPost[]>(EMPTY_POSTS);
@@ -546,8 +548,8 @@ export default function ChannelWindow({
   }, [channelId, myUid]);
 
   useLayoutEffect(() => {
-    visibleRef.current = isWindowVisible;
-  }, [isWindowVisible]);
+    visibleRef.current = isLiveFeedVisible;
+  }, [isLiveFeedVisible]);
 
   const isOwner = channel?.ownerId === myUid;
 
@@ -555,7 +557,6 @@ export default function ChannelWindow({
     isNearBottomRef.current = true;
     knownPostIdsRef.current = new Set();
     hasReceivedPostsSnapshotRef.current = false;
-    scrollIntentRef.current = null;
     setFreshIds(new Set());
     setEditingPostId(null);
     setPickerOpenId(null);
@@ -592,7 +593,7 @@ export default function ChannelWindow({
       setShowScrollButton(false);
     }
     scrollIntentRef.current = null;
-  }, [channelId, posts, isFeedVisible]);
+  }, [channelId, channel?.id, posts, isFeedVisible]);
 
   useEffect(() => {
     viewedIdsRef.current = new Set();
@@ -646,14 +647,14 @@ export default function ChannelWindow({
   }, [channelId]);
 
   useEffect(() => {
-    if (!isWindowVisible) return;
+    if (!isLiveFeedVisible) return;
     const observer = viewObserverRef.current;
     if (!observer) return;
     postElsRef.current.forEach((el) => {
       observer.unobserve(el);
       observer.observe(el);
     });
-  }, [isWindowVisible]);
+  }, [isLiveFeedVisible]);
 
   const observePost = useCallback((el: HTMLElement | null, postId: string) => {
     const prev = postElsRef.current.get(postId);
@@ -671,14 +672,16 @@ export default function ChannelWindow({
 
   useEffect(() => {
     const unsub = subscribeToChannelDoc(channelId, (nextChannel) => {
-      if (channelIdRef.current === channelId) setChannel(nextChannel);
+      if (channelIdRef.current !== channelId || auth.currentUser?.uid !== myUid) return;
+      rememberChannelPreviewSummary(myUid, channelId, nextChannel);
+      setChannel(nextChannel);
     });
     return () => unsub();
-  }, [channelId]);
+  }, [channelId, myUid]);
 
   useEffect(() => {
-    const unsub = subscribeToChannelPosts(channelId, (p, hasMore) => {
-      if (channelIdRef.current !== channelId) return;
+    const unsub = subscribeToChannelPosts(channelId, (p, hasMore, hasPendingWrites) => {
+      if (channelIdRef.current !== channelId || auth.currentUser?.uid !== myUid) return;
       setHasMorePosts(hasMore && !reachedStartRef.current);
 
       const prevIds = knownPostIdsRef.current;
@@ -689,7 +692,7 @@ export default function ChannelWindow({
       hasReceivedPostsSnapshotRef.current = true;
 
       if (isInitialSnapshot) {
-        scrollIntentRef.current = "initial";
+        scrollIntentRef.current = isNearBottomRef.current ? "initial" : null;
       } else {
         if (added.length && isNearBottomRef.current) {
           scrollIntentRef.current = "follow";
@@ -704,13 +707,21 @@ export default function ChannelWindow({
       }
 
       const latestPosts = p.slice().reverse();
+      if (!hasPendingWrites) channelPreview.remember(myUid, channelId, latestPosts);
       setPosts((previous) => mergeLiveTimeline(
         isInitialSnapshot ? EMPTY_POSTS : previous, latestPosts, prevIds, hasMore
       ));
       setPostsChannelId(channelId);
+    }, (error) => {
+      if (channelIdRef.current !== channelId || auth.currentUser?.uid !== myUid ||
+        !("code" in error) || error.code !== "permission-denied") return;
+      channelPreview.remember(myUid, channelId, []);
+      setPosts(EMPTY_POSTS);
+      setPostsChannelId(null);
+      setHasMorePosts(false);
     });
     return () => unsub();
-  }, [channelId]);
+  }, [channelId, myUid]);
 
   const loadOlderPosts = useCallback(async () => {
     if (!channelId || olderRequestRef.current || !hasMorePosts || !isFeedVisible) return;
@@ -813,7 +824,7 @@ export default function ChannelWindow({
     return EMPTY_PINS;
   }, [channel, channelId]);
 
-  const displayPosts = postsChannelId === channelId ? posts : EMPTY_POSTS;
+  const displayPosts = posts;
   const isChannelReady = channel?.id === channelId;
 
   useEffect(() => {
