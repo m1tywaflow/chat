@@ -29,6 +29,11 @@ export {};
 declare global {
   interface Window {
     electronAPI?: {
+      prepareChatVideo?: (
+        file: File,
+        mode: "compress" | "poster",
+      ) => Promise<{ data: Uint8Array<ArrayBuffer>; type: string } | null>;
+
       notifyNewMessage: (payload: {
         title: string;
         body: string;

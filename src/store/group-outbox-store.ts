@@ -1,6 +1,6 @@
 import { auth } from "@/lib/firebase";
 import { sendGroupMessage } from "@/lib/firestore/groups";
-import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
+import { prepareChatAttachment } from "@/lib/prepareChatAttachment";
 import { createOutboxStore, revokeOutboxPreview } from "./create-outbox-store";
 import type { UploadedAttachment } from "./outbox-storage";
 
@@ -54,7 +54,7 @@ async function deliver(message: GroupOutboxMessage, members: string[]) {
     if (auth.currentUser?.uid !== message.senderId) return;
     let upload = message.upload;
     if (message.file && !upload) {
-      const attachment = await prepareChatPhoto(message.file);
+      const attachment = await prepareChatAttachment(message.file);
       if (auth.currentUser?.uid !== message.senderId) return;
       upload = await uploadAttachment(attachment);
       await outbox.saveUpload(message, upload);

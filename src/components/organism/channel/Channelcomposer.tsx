@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { ImageIcon, Paperclip, Send, Smile, X } from "lucide-react";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
+import ComposerVideoPreview from "@/components/atoms/ComposerVideoPreview";
 import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "../chat-window/EmojiPanel";
 
@@ -289,7 +290,8 @@ export default function ChannelComposer({
             {preview && (
                 <div className="mx-3 mt-3 relative inline-block">
                     {isVideoFile ? (
-                        <video
+                        <ComposerVideoPreview
+                            file={file}
                             src={preview}
                             muted
                             playsInline

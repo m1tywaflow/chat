@@ -1,0 +1,15 @@
+[package]
+name = "chat-video"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+windows = { version = "0.62.2", features = [
+    "Foundation",
+    "Media_Editing",
+    "Media_MediaProperties",
+    "Media_Transcoding",
+    "Storage_FileProperties",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+] }

@@ -14,6 +14,7 @@ import { Paperclip, Send, Smile, X } from "lucide-react";
 import { collection, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
+import ComposerVideoPreview from "@/components/atoms/ComposerVideoPreview";
 import EmojiPanel from "../chat-window/EmojiPanel";
 import VoiceRecordButton from "@/components/atoms/recordButton";
 import {
@@ -517,7 +518,8 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                 {imagePreview && (
                     <div className="mx-3 mt-3 relative inline-block">
                         {isFileVideo ? (
-                            <video
+                            <ComposerVideoPreview
+                                file={imageFile}
                                 src={imagePreview}
                                 className="h-24 rounded-2xl border border-white/[0.08] bg-black"
                                 muted

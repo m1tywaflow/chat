@@ -167,7 +167,9 @@ Production web build:
 npm run build
 ```
 
-Windows desktop installer:
+The Windows desktop installer builds the Rust video helper with the MSVC Rust
+toolchain and the Windows SDK. To build the helper for local Electron development,
+run `npm run build:chat-video` before `npm run electron:dev`.
 
 ```bash
 npm run dist

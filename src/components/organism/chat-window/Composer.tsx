@@ -542,6 +542,7 @@ import {
 import { Send, Paperclip, Smile, X } from "lucide-react";
 import { setTyping } from "@/lib/firestore/chats";
 import { preloadChatPhoto } from "@/lib/prepareChatPhoto";
+import ComposerVideoPreview from "@/components/atoms/ComposerVideoPreview";
 import { saveDraft, deleteDraft } from "@/lib/firestore/drafts";
 import { useChatStore } from "@/store/chat-store";
 import EmojiPanel from "./EmojiPanel";
@@ -949,7 +950,8 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
             {preview && (
                 <div className="mx-3 mt-3 relative inline-block">
                     {isFileVideo ? (
-                        <video
+                        <ComposerVideoPreview
+                            file={file}
                             src={preview}
                             className="h-24 rounded-2xl border border-white/[0.08] bg-black"
                             muted

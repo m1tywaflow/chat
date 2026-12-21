@@ -8,6 +8,7 @@
     "build": "next build",
     "build:photo-compressor": "node scripts/build-wasm.mjs photo-compressor",
     "build:local-search": "node scripts/build-wasm.mjs local-search",
+    "build:chat-video": "cargo build --release --locked --manifest-path rust/chat-video/Cargo.toml --target-dir build/chat-video",
     "start": "next start",
     "dist": "electron-builder",
     "lint": "eslint",
@@ -51,6 +52,7 @@
     "productName": "Nexo",
     "asar": true,
     "compression": "maximum",
+    "afterPack": "scripts/pack-chat-video.cjs",
     "electronLanguages": [
       "en",
       "ru"

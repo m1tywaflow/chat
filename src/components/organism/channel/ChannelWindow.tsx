@@ -69,7 +69,7 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { channelPreview, getChannelPreviewSummary, rememberChannelPreviewSummary } from "@/lib/conversationPreview";
 import CopyMessageLink from "@/components/atoms/CopyMessageLink";
-import { prepareChatPhoto } from "@/lib/prepareChatPhoto";
+import { prepareChatAttachment } from "@/lib/prepareChatAttachment";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import ChannelPostCard from "./Channelpostcard";
@@ -946,7 +946,7 @@ export default function ChannelWindow({
         let imageUrl: string | undefined;
         let media: { width: number; height: number } | undefined;
         if (file) {
-          const attachment = await prepareChatPhoto(file);
+          const attachment = await prepareChatAttachment(file);
           if (auth.currentUser?.uid !== myUid) throw new Error("Account changed during upload");
           const uploaded = await uploadPostImage(attachment);
           imageUrl = uploaded.url;

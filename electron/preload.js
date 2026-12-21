@@ -1,6 +1,16 @@
-const { contextBridge, ipcRenderer } = require("electron");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron runs the preload as CommonJS.
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
+  async prepareChatVideo(file, mode) {
+    if (process.platform !== "win32" || !(file instanceof File) || !file.type.startsWith("video/")) {
+      return null;
+    }
+    const filePath = webUtils.getPathForFile(file);
+    if (!filePath) return null;
+    return ipcRenderer.invoke("chat-video:prepare", mode, filePath, file.size);
+  },
+
   notifyNewMessage(data) {
     ipcRenderer.send("new-message", data);
   },

@@ -15,6 +15,8 @@ const path = require("path");
 const { createDesktopNotifications } = require("./notifications/main");
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron's main entry point is CommonJS.
 const { createDiagnostics } = require("./diagnostics");
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron's main entry point is CommonJS.
+const { registerChatVideo } = require("./chat-video");
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- The package carries the diagnostic build flag.
 const { nexoDiagnostics } = require("../package.json");
 
@@ -33,6 +35,8 @@ const isDev = !app.isPackaged;
 const APP_URL = isDev
   ? "http://localhost:3000"
   : "https://chat-vert-nu-34.vercel.app/";
+
+registerChatVideo({ app, ipcMain, getWindow: () => mainWindow, appUrl: APP_URL });
 
 const APP_ICON = path.join(
   __dirname,
