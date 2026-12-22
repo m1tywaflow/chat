@@ -138,10 +138,10 @@ export function subscribeToUserGroups(
   callback: (groups: Group[]) => void
 ): () => void {
   const q = query(groupsCol, where("members", "array-contains", uid));
+  const readGroups = createTimelineSnapshotReader<Group>();
 
   return onSnapshot(q, (snap) => {
-    const groups = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Group));
-    callback(groups);
+    callback(readGroups(snap));
   });
 }
 
