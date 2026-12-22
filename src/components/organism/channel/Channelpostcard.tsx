@@ -69,6 +69,7 @@ const PostImage = memo(function PostImage({
     onOpen: (url: string) => void;
 }) {
     const src = decoSrc(url, POST_IMAGE_WIDTH);
+    const placeholderSrc = tinySrc(url);
     const [isWarm] = useState(() => isImagePreloaded(src));
     const [loaded, setLoaded] = useState(isWarm);
     const [settled, setSettled] = useState(isWarm);
@@ -94,11 +95,13 @@ const PostImage = memo(function PostImage({
                         : "4 / 3",
             }}
         >
-            {!settled && (
+            {!settled && placeholderSrc !== src && (
                 <img
-                    src={tinySrc(url)}
+                    src={placeholderSrc}
                     alt=""
                     aria-hidden="true"
+                    decoding="async"
+                    loading={priority ? "eager" : "lazy"}
                     draggable={false}
                     className="absolute inset-0 w-full h-full object-contain"
                 />
@@ -557,6 +560,7 @@ const ChannelPostCard = memo(function ChannelPostCard({
                         src={p.imageUrl!}
                         alt="sticker"
                         decoding="async"
+                        loading={priority ? "eager" : "lazy"}
                         className="w-32 h-32 object-contain"
                     />
                 ) : (

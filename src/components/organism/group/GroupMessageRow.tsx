@@ -199,6 +199,9 @@ const ChatImage = memo(function ChatImage({
     onLoad?: () => void;
     priority?: boolean;
 }) {
+    const src = decoSrc(url, MESSAGE_IMAGE_WIDTH);
+    const placeholderSrc = tinySrc(url);
+    const loading = priority ? "eager" : "lazy";
     const [loaded, setLoaded] = useState(false);
     const [settled, setSettled] = useState(false);
     return (
@@ -211,20 +214,22 @@ const ChatImage = memo(function ChatImage({
                         : "4 / 3",
             }}
         >
-            {!settled && (
+            {!settled && placeholderSrc !== src && (
                 <img
-                    src={tinySrc(url)}
+                    src={placeholderSrc}
                     alt=""
                     aria-hidden="true"
+                    decoding="async"
+                    loading={loading}
                     draggable={false}
                     className="absolute inset-0 w-full h-full object-contain"
                 />
             )}
             <img
-                src={decoSrc(url, MESSAGE_IMAGE_WIDTH)}
+                src={src}
                 alt="image"
                 decoding="async"
-                loading={priority ? "eager" : "lazy"}
+                loading={loading}
                 fetchPriority={priority ? "high" : "auto"}
                 draggable={false}
                 onLoad={() => {
@@ -637,6 +642,7 @@ const GroupMessageRow = memo(function GroupMessageRow({
                                     src={m.imageUrl}
                                     alt="sticker"
                                     decoding="async"
+                                    loading={priority ? "eager" : "lazy"}
                                     className="size-36 max-w-full object-contain"
                                     onLoad={onMediaLoad}
                                 />
