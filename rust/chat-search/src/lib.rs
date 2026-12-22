@@ -14,6 +14,15 @@ struct Message {
     id: String,
     timestamp: Option<i64>,
     fields: Vec<Field>,
+    #[serde(skip)]
+    restored: bool,
+}
+
+#[derive(Deserialize)]
+struct StoredMessage {
+    scope: String,
+    #[serde(flatten)]
+    message: Message,
 }
 
 #[derive(Serialize)]
@@ -22,6 +31,7 @@ struct Hit<'a> {
     id: &'a str,
     timestamp: Option<i64>,
     text: &'a str,
+    restored: bool,
 }
 
 #[wasm_bindgen]
@@ -50,6 +60,15 @@ impl MessageIndex {
         Ok(())
     }
 
+    pub fn restore(&mut self, data: &str) -> Result<(), JsValue> {
+        let rows: Vec<StoredMessage> = serde_json::from_str(data).map_err(js_error)?;
+        for StoredMessage { scope, mut message } in rows {
+            message.restored = true;
+            self.scopes.entry(scope).or_default().insert(message.id.clone(), message);
+        }
+        Ok(())
+    }
+
     pub fn retain(&mut self, data: &str) -> Result<(), JsValue> {
         let allowed: HashSet<String> = serde_json::from_str(data).map_err(js_error)?;
         self.scopes.retain(|scope, _| allowed.contains(scope));
@@ -73,6 +92,7 @@ impl MessageIndex {
                             id: &message.id,
                             timestamp: message.timestamp,
                             text: &field.text,
+                            restored: message.restored,
                         });
                     }
                 }

@@ -166,7 +166,7 @@ export default function SidebarSearchResults({ sources, ready, query, tab, uid, 
 
   const startSearch = useEffectEvent((controller: AbortController, text: string) => {
     const eligible = sources.filter((source) => tab === "channels" ? source.type === "channel" : source.type !== "channel");
-    void searchLocalMessages(uid, eligible, text, controller.signal).then((found) => {
+    void searchLocalMessages(uid, eligible, text, controller.signal, (found) => {
       if (!controller.signal.aborted) setLocalResults(found);
     }).catch(() => {});
     return window.setTimeout(() => {

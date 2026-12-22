@@ -83,6 +83,10 @@ export function createGlobalMessageSearch(sources: MessageSearchSource[], term: 
 }
 
 export async function searchResultStillAvailable({ source, messageId }: MessageTarget) {
-  const snapshot = await getDocFromServer(doc(messageCollection(source), messageId));
+  const snapshot = await readSearchMessageFromServer({ source, messageId });
   return snapshot.exists() && !snapshot.data().deleted;
+}
+
+export function readSearchMessageFromServer({ source, messageId }: MessageTarget) {
+  return getDocFromServer(doc(messageCollection(source), messageId));
 }

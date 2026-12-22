@@ -50,3 +50,24 @@ test("edits replace indexed text and removed conversations stop returning result
     index.free();
   }
 });
+
+test("disk hits require verification until replaced by a live message", () => {
+  const index = new MessageIndex();
+  try {
+    const stored = { id: "shared", timestamp: 20, fields: [{ text: "Old text", folded: "old text" }] };
+    index.restore(JSON.stringify([
+      { ...stored, scope: "chat:one" },
+      { ...stored, scope: "group:one" },
+    ]));
+    assert.deepEqual(search(index, ["chat:one"], "old").map(({ scope, restored }) => [scope, restored]), [
+      ["chat:one", true],
+    ]);
+
+    update(index, "chat:one", { id: "shared", text: "New text" });
+    update(index, "group:one", { id: "shared", deleted: true });
+    assert.deepEqual(search(index, ["chat:one", "group:one"], "old"), []);
+    assert.deepEqual(search(index, ["chat:one"], "new").map(({ restored }) => restored), [false]);
+  } finally {
+    index.free();
+  }
+});

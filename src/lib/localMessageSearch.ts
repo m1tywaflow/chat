@@ -1,13 +1,18 @@
 import { conversationKey } from "@/lib/conversationArchive";
+import { auth } from "@/lib/firebase";
 import { getMessageTime } from "@/lib/messageSearchDates";
 import { getSearchableMessageFields, matchMessageText } from "@/lib/messageSearchText";
-import type { MessageSearchResult, MessageSearchSource } from "@/lib/firestore/globalMessageSearch";
+import {
+  readSearchMessageFromServer,
+  type MessageSearchResult,
+  type MessageSearchSource,
+} from "@/lib/firestore/globalMessageSearch";
 
 type SearchRow = Parameters<typeof getSearchableMessageFields>[0] & {
   id: string;
   createdAt?: unknown;
 };
-type Hit = { scope: string; id: string; timestamp: number | null; text: string };
+type Hit = { scope: string; id: string; timestamp: number | null; text: string; restored: boolean };
 type WorkerSession = { worker: Worker; pending: Map<number, (hits: Hit[]) => void> };
 
 let activeUser: string | null = null;
@@ -28,16 +33,31 @@ function closeSession() {
   session = null;
 }
 
+function cacheName(uid: string) {
+  return `chatik-message-search:${uid}`;
+}
+
 export function setLocalSearchUser(uid: string | null) {
   if (uid === activeUser) return;
+  const previous = activeUser;
   closeSession();
   activeUser = uid;
   allowedScopes = null;
   failed = false;
+  if (supportsLocalMessageSearch()) {
+    if (previous && typeof indexedDB !== "undefined") {
+      try {
+        indexedDB.deleteDatabase(cacheName(previous));
+      } catch {
+        // A disabled cache must not interfere with authentication.
+      }
+    }
+    if (uid) getSession();
+  }
 }
 
 function getSession() {
-  if (failed || !supportsLocalMessageSearch()) return null;
+  if (!activeUser || failed || !supportsLocalMessageSearch()) return null;
   if (session) return session;
   try {
     const worker = new Worker("/wasm/chat-search/worker.js", { type: "module" });
@@ -50,6 +70,7 @@ function getSession() {
       closeSession();
       failed = true;
     };
+    worker.postMessage({ kind: "init", cacheName: cacheName(activeUser) });
     return (session = { worker, pending });
   } catch {
     failed = true;
@@ -86,14 +107,33 @@ export function removeLocalSearchScope(uid: string | undefined, scope: string) {
   if (uid && uid === activeUser) session?.worker.postMessage({ kind: "remove", scope });
 }
 
+async function validateRestoredHit(uid: string, hit: Hit, source: MessageSearchSource, term: string, signal: AbortSignal) {
+  try {
+    const snapshot = await readSearchMessageFromServer({ source, messageId: hit.id });
+    if (signal.aborted || uid !== activeUser || uid !== auth.currentUser?.uid || snapshot.metadata.hasPendingWrites) return null;
+    const row = snapshot.data();
+    if (!row || row.deleted) {
+      indexLocalMessages(uid, hit.scope, [{ id: hit.id, deleted: true }]);
+      return null;
+    }
+    const excerpt = matchMessageText(row, term);
+    if (!excerpt) indexLocalMessages(uid, hit.scope, [{ ...row, id: hit.id }]);
+    return excerpt ? { source, messageId: hit.id, excerpt, timestamp: getMessageTime(row.createdAt) } : null;
+  } catch {
+    // Keep unverified disk results out of the UI if access or the server is unavailable.
+    return null;
+  }
+}
+
 export async function searchLocalMessages(
   uid: string,
   sources: MessageSearchSource[],
   term: string,
   signal: AbortSignal,
-): Promise<MessageSearchResult[]> {
+  onResults: (results: MessageSearchResult[]) => void,
+) {
   const current = session;
-  if (uid !== activeUser || !current || signal.aborted || !sources.length) return [];
+  if (uid !== activeUser || uid !== auth.currentUser?.uid || !current || signal.aborted || !sources.length) return;
   const { pending, worker } = current;
   const sourceByKey = new Map(sources.map((source) => [conversationKey(source), source]));
   const hits = await new Promise<Hit[]>((resolve) => {
@@ -110,10 +150,25 @@ export async function searchLocalMessages(
     pending.set(id, finish);
     worker.postMessage({ kind: "search", id, scopes: [...sourceByKey.keys()], term });
   });
-  if (signal.aborted || uid !== activeUser) return [];
-  return hits.flatMap((hit) => {
+  if (signal.aborted || uid !== activeUser || uid !== auth.currentUser?.uid) return;
+  const currentHits: MessageSearchResult[] = [];
+  const restoredHits: Promise<MessageSearchResult | null>[] = [];
+  for (const hit of hits) {
     const source = sourceByKey.get(hit.scope);
+    if (!source || (allowedScopes && !allowedScopes.has(hit.scope))) continue;
+    if (hit.restored) {
+      // The cloud search covers additional pages and matches beyond this first batch.
+      if (restoredHits.length < 6) restoredHits.push(validateRestoredHit(uid, hit, source, term, signal));
+      continue;
+    }
     const excerpt = matchMessageText({ text: hit.text }, term);
-    return source && excerpt ? [{ source, messageId: hit.id, excerpt, timestamp: hit.timestamp }] : [];
-  });
+    if (excerpt) currentHits.push({ source, messageId: hit.id, excerpt, timestamp: hit.timestamp });
+  }
+  onResults(currentHits);
+  if (restoredHits.length) {
+    const verified = (await Promise.all(restoredHits)).filter((hit) => hit !== null);
+    if (!signal.aborted && uid === activeUser && uid === auth.currentUser?.uid) {
+      onResults([...currentHits, ...verified.filter((hit) => !allowedScopes || allowedScopes.has(conversationKey(hit.source)))]);
+    }
+  }
 }
