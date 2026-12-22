@@ -7,12 +7,19 @@ import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, Check, Download, LifeBuoy, Loader2, LogOut } from "lucide-react";
+import { ArrowLeft, Check, Download, LifeBuoy, Loader2, LogOut, Monitor, UserRound } from "lucide-react";
 import ThemePicker from "@/components/molecules/theme-picker/ThemePicker";
+import { DEFAULT_DARK } from "@/store/theme-store";
 import Link from "next/link";
 
 const BIO_MAX = 160;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const SETTINGS_SECTIONS = [
+  { id: "profile", label: "Profile", Icon: UserRound },
+  { id: "appearance", label: "Appearance", Icon: Monitor },
+] as const;
+const railAction = "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a996ff]";
+const railLink = `${railAction} text-white/75 hover:bg-white/[0.05] hover:text-white`;
 
 export default function SettingsPage() {
   const [uid, setUid] = useState<string | null>(null);
@@ -23,6 +30,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [section, setSection] = useState("profile");
 
   const router = useRouter();
 
@@ -49,6 +57,16 @@ export default function SettingsPage() {
 
     return () => unsub();
   }, [router]);
+
+  useEffect(() => {
+    function syncSection() {
+      setSection(window.location.hash === "#appearance" ? "appearance" : "profile");
+    }
+
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
 
   const cleanUsername = username.trim().toLowerCase();
   const usernameChanged = cleanUsername !== initialValues.username;
@@ -116,156 +134,174 @@ export default function SettingsPage() {
   else if (saved) status = { text: "Changes saved", tone: "ok" };
 
   return (
-    <main className="relative h-dvh overflow-y-auto bg-[#09080f] text-white">
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-64 bg-gradient-to-b from-[#5b3df0]/[0.10] to-transparent" />
-
-      {/* Centered vertically; scrolls only if the screen is really tiny */}
-      <div className="relative flex min-h-full items-center justify-center px-5 py-4">
-        <div className="w-full max-w-[460px]">
-          {/* Identity */}
-          <div className="flex items-center gap-3.5">
-            <button
-              onClick={() => router.back()}
-              aria-label="Go back"
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/[0.08] text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-violet-400"
-            >
-              <ArrowLeft size={16} />
-            </button>
-
-            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-[#171326] ring-1 ring-white/15">
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt={username || "Profile"}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#7c5cff] to-[#3923a0] text-lg font-semibold">
-                  {initial}
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0">
-              <h1 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.02em]">
-                {cleanUsername || "Unnamed user"}
-              </h1>
-              <p className="text-[13px] text-white/40">Settings</p>
-            </div>
+    <main
+      className="h-dvh min-w-0 overflow-y-auto"
+      style={{ backgroundColor: DEFAULT_DARK.bg, color: DEFAULT_DARK.text }}
+    >
+      <div className="grid min-h-full content-start lg:grid-cols-[15rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[17rem_minmax(0,1fr)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none hidden lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:block lg:border-r lg:border-white/[0.08]"
+          style={{ backgroundColor: DEFAULT_DARK.sideBarBg }}
+        />
+        <nav
+          aria-label="Settings sections"
+          className="border-b border-white/[0.08] px-4 pb-3 pt-3 sm:px-8 lg:sticky lg:top-0 lg:col-start-1 lg:row-start-1 lg:self-start lg:border-0 lg:px-4 lg:pb-3 lg:pt-7"
+        >
+          <Link href="/" className={railLink}>
+            <ArrowLeft size={18} aria-hidden="true" />
+            Back to chats
+          </Link>
+          <div className="mt-2 grid grid-cols-2 gap-1 lg:mt-6 lg:grid-cols-1">
+            {SETTINGS_SECTIONS.map(({ id, label, Icon }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                aria-current={section === id ? "location" : undefined}
+                className={`${railLink} border-l-2 border-transparent aria-[current=location]:border-[#a996ff] aria-[current=location]:bg-linear-to-br aria-[current=location]:from-[#3f247f] aria-[current=location]:via-[#0a0b16] aria-[current=location]:to-[#070912] aria-[current=location]:text-white`}
+              >
+                <Icon size={18} aria-hidden="true" />
+                {label}
+              </a>
+            ))}
           </div>
+        </nav>
 
-          {/* Profile */}
-          <section className="mt-5 border-t border-white/[0.07] pt-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-white/70">Profile</h2>
+        <div className="mx-auto w-full min-w-0 max-w-[82rem] px-4 pb-8 pt-6 sm:px-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-10 lg:pb-16 lg:pt-14 xl:px-12">
+          <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.04em] sm:text-[2.75rem] lg:text-[3.25rem]">
+            Settings
+          </h1>
 
-            <div className="space-y-3">
-              <Field
-                label="Username"
-                hint="3–20 chars: a–z, 0–9, _"
-                invalid={usernameInvalid}
+          <section id="profile" aria-labelledby="profile-title" tabIndex={-1} className="mt-7 scroll-mt-5 lg:mt-8">
+            <h2 id="profile-title" className="text-[1.375rem] font-semibold tracking-[-0.025em] sm:text-[1.625rem]">
+              Profile
+            </h2>
+
+            <div className="mt-4 grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)] lg:mt-5 lg:gap-8 xl:grid-cols-[10rem_minmax(0,1fr)]">
+              <div className="flex min-w-0 items-center gap-3 sm:flex-col sm:border-r sm:border-white/[0.08] sm:pr-5 sm:pt-3">
+                <div
+                  className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-semibold sm:size-20 sm:rounded-[1.25rem] sm:text-3xl lg:size-24"
+                  style={{ backgroundColor: DEFAULT_DARK.msgBg }}
+                >
+                  {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : <span aria-hidden="true">{initial}</span>}
+                </div>
+                <p className="min-w-0 truncate text-sm font-medium text-white/85 sm:w-full sm:text-center">
+                  {cleanUsername ? `@${cleanUsername}` : "Unnamed user"}
+                </p>
+              </div>
+
+              <form
+                className="min-w-0 space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void save();
+                }}
               >
-                <input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="your_username"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={30}
-                  className="w-full bg-transparent text-[14px] text-white outline-none placeholder:text-white/25"
-                />
-              </Field>
+                <Field
+                  id="settings-username"
+                  label="Username"
+                  hint="3–20 characters. Use a–z, 0–9 or _"
+                  invalid={usernameInvalid}
+                >
+                  <input
+                    id="settings-username"
+                    aria-describedby="settings-username-hint"
+                    aria-invalid={usernameInvalid}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="your_username"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={30}
+                    className="block min-h-11 w-full rounded-xl bg-transparent px-3.5 text-base text-white outline-none placeholder:text-white/40"
+                  />
+                </Field>
 
-              <Field label="Bio" hint={`${bio.length}/${BIO_MAX}`}>
-                <textarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Tell something about yourself"
-                  maxLength={BIO_MAX}
-                  rows={2}
-                  className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-white outline-none placeholder:text-white/25"
-                />
-              </Field>
-            </div>
+                <Field id="settings-bio" label="Bio" hint={`${bio.length} / ${BIO_MAX}`} trailingHint>
+                  <textarea
+                    id="settings-bio"
+                    aria-describedby="settings-bio-hint"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Tell something about yourself"
+                    maxLength={BIO_MAX}
+                    rows={2}
+                    className="block min-h-[4.25rem] w-full resize-y rounded-xl bg-transparent px-3.5 py-2.5 text-base leading-relaxed text-white outline-none placeholder:text-white/40"
+                  />
+                </Field>
 
-            {/* Save row: always visible */}
-            <div className="mt-3 flex items-center gap-2">
-              <span
-                className={`flex-1 truncate text-[12px] ${status.tone === "error"
-                    ? "text-red-300/90"
-                    : status.tone === "ok"
-                      ? "text-violet-300"
-                      : "text-white/45"
-                  }`}
-              >
-                {status.tone === "ok" && <Check size={13} className="mr-1 inline -mt-0.5" />}
-                {status.text}
-              </span>
-
-              <button
-                onClick={discard}
-                disabled={!isDirty || saving}
-                className="cursor-pointer rounded-lg px-3 py-2 text-[13px] text-white/55 transition-colors hover:text-white disabled:pointer-events-none disabled:opacity-0"
-              >
-                Discard
-              </button>
-
-              <button
-                onClick={save}
-                disabled={!canSave}
-                className="flex min-w-[124px] cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#6847e8] px-4 py-2.5 text-[13px] font-semibold shadow-[0_12px_28px_-14px_rgba(124,92,255,0.9)] transition-all duration-200 hover:bg-[#7556f2] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-white/35 disabled:shadow-none"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    Saving
-                  </>
-                ) : (
-                  "Save changes"
-                )}
-              </button>
+                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:pt-1">
+                  <p
+                    role="status"
+                    className={`mr-auto flex min-w-0 items-center gap-2 text-sm ${status.tone === "error"
+                      ? "text-rose-300"
+                      : status.tone === "ok"
+                        ? "text-[#b9a8ff]"
+                        : "text-white/70"
+                      }`}
+                  >
+                    {status.tone === "ok" && <Check size={15} aria-hidden="true" className="shrink-0" />}
+                    {status.text === "Unsaved changes" && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-amber-400" />}
+                    {status.text}
+                  </p>
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={discard}
+                      disabled={!isDirty || saving}
+                      className="min-h-11 cursor-pointer rounded-lg px-3 text-sm font-medium text-white/75 hover:bg-white/[0.05] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a996ff] disabled:invisible"
+                    >
+                      Discard
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!canSave}
+                      className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#4028b0] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#5235ca] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a996ff] disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-white/45"
+                    >
+                      {saving ? (
+                        <>
+                          <Loader2 size={15} aria-hidden="true" className="motion-safe:animate-spin" />
+                          Saving
+                        </>
+                      ) : "Save changes"}
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
           </section>
 
-          {/* Appearance */}
-          <section className="mt-4 border-t border-white/[0.07] pt-4">
-            <h2 className="mb-3 text-[13px] font-semibold text-white/70">Appearance</h2>
+          <section
+            id="appearance"
+            aria-labelledby="appearance-title"
+            tabIndex={-1}
+            className="mt-7 scroll-mt-5 border-t border-white/[0.08] pt-5 lg:mt-8 lg:pt-6"
+          >
+            <h2 id="appearance-title" className="mb-4 text-[1.375rem] font-semibold tracking-[-0.025em] sm:text-[1.625rem]">
+              Appearance
+            </h2>
             <ThemePicker />
           </section>
+        </div>
 
-          {/* Account */}
-          <section className="mt-5 grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-4">
-            <Link
-              href="/download"
-              prefetch={false}
-              className="group flex items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2.5 text-[14px] text-white/85 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-violet-400"
-            >
-              <Download
-                size={15}
-                className="text-white/45 transition-colors group-hover:text-violet-300"
-              />
-              Desktop app
-            </Link>
-
-            <button
-              onClick={logout}
-              className="group flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2.5 text-[14px] text-red-300/85 transition-colors hover:border-red-400/20 hover:bg-red-500/[0.07] focus-visible:outline-2 focus-visible:outline-red-400"
-            >
-              <LogOut
-                size={15}
-                className="text-red-400/60 transition-colors group-hover:text-red-400"
-              />
-              Log out
-            </button>
-
-            <Link
-              href="/support"
-              className="group col-span-2 flex items-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2.5 text-[14px] text-white/85 transition-colors hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-violet-400"
-            >
-              <LifeBuoy size={16} aria-hidden="true" className="text-white/45 group-hover:text-violet-300" />
-              Support Centre
-              <ChevronRight size={16} aria-hidden="true" className="ml-auto text-white/45" />
-            </Link>
-          </section>
+        <div className="mt-2 border-t border-white/[0.08] px-4 py-4 sm:px-8 lg:sticky lg:bottom-0 lg:col-start-1 lg:row-start-2 lg:mx-4 lg:mt-0 lg:self-end lg:px-0 lg:pb-7 lg:pt-3">
+          <Link href="/download" prefetch={false} className={railLink}>
+            <Download size={18} aria-hidden="true" />
+            Desktop app
+          </Link>
+          <Link href="/support" className={railLink}>
+            <LifeBuoy size={18} aria-hidden="true" />
+            Support Centre
+          </Link>
+          <button
+            type="button"
+            onClick={logout}
+            disabled={!uid}
+            className={`${railAction} w-full cursor-pointer text-rose-300 hover:bg-rose-500/[0.08] hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            <LogOut size={18} aria-hidden="true" />
+            Log out
+          </button>
         </div>
       </div>
     </main>
@@ -273,34 +309,39 @@ export default function SettingsPage() {
 }
 
 function Field({
+  id,
   label,
   hint,
+  trailingHint = false,
   invalid,
   children,
 }: {
+  id: string;
   label: string;
-  hint?: string;
+  hint: string;
+  trailingHint?: boolean;
   invalid?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <label className="block">
-      <div className="mb-1 flex items-center justify-between text-[12px]">
-        <span className="font-medium text-white/55">{label}</span>
-        {hint && (
-          <span className={`tabular-nums ${invalid ? "text-red-300/90" : "text-white/30"}`}>
-            {hint}
-          </span>
-        )}
-      </div>
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
+        {label}
+      </label>
       <div
-        className={`rounded-xl border px-3.5 py-2 transition-colors duration-200 ${invalid
-            ? "border-red-400/50 bg-red-500/[0.04]"
-            : "border-white/[0.08] bg-white/[0.02] focus-within:border-violet-400/50 focus-within:bg-white/[0.04]"
+        className={`rounded-xl border bg-[#171224] transition-colors focus-within:ring-1 ${invalid
+          ? "border-rose-400/65 focus-within:ring-rose-400/65"
+          : "border-white/[0.12] focus-within:border-[#a996ff] focus-within:ring-[#a996ff]/35"
           }`}
       >
         {children}
       </div>
-    </label>
+      <p
+        id={`${id}-hint`}
+        className={`mt-1.5 text-xs ${trailingHint ? "text-right tabular-nums" : ""} ${invalid ? "text-rose-300" : "text-white/60"}`}
+      >
+        {hint}
+      </p>
+    </div>
   );
 }
