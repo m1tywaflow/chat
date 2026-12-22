@@ -22,8 +22,7 @@ let failed = false;
 let nextId = 0;
 
 export function supportsLocalMessageSearch() {
-  return typeof window !== "undefined" && Boolean(window.electronAPI) &&
-    /Windows/i.test(navigator.userAgent) && typeof Worker !== "undefined" &&
+  return typeof window !== "undefined" && typeof Worker !== "undefined" &&
     typeof WebAssembly !== "undefined";
 }
 
