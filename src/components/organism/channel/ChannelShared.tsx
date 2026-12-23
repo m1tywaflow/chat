@@ -13,11 +13,6 @@ const STICKER_TOKEN_SPLIT_RE = /(::[\w-]+::)/g;
 const STICKER_TOKEN_MATCH_RE = /^::([\w-]+)::$/;
 const STICKER_TOKEN_ONLY_RE = /^(?:\s*::[\w-]+::\s*)+$/;
 
-const CLOUDINARY_CLOUD =
-    process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ?? "dgylh67ms";
-const CLOUDINARY_PRESET =
-    process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET ?? "jhravxtb";
-
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
     hour: "2-digit",
     minute: "2-digit",
@@ -84,26 +79,6 @@ export function formatViews(n: number | undefined): string {
     }
     const m = v / 1_000_000;
     return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
-}
-
-export async function uploadPostImage(file: File) {
-    const isVid = file.type.startsWith("video/");
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", CLOUDINARY_PRESET);
-    formData.append("folder", isVid ? "channel_videos" : "channel_posts");
-    const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/${isVid ? "video" : "image"}/upload`,
-        { method: "POST", body: formData }
-    );
-    if (!res.ok) throw new Error("Upload failed");
-    const data = await res.json();
-    if (!data?.secure_url) throw new Error("Upload failed");
-    return {
-        url: data.secure_url as string,
-        width: data.width as number,
-        height: data.height as number,
-    };
 }
 
 function useEscapeKey(onEscape: () => void) {

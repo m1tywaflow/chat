@@ -18,7 +18,6 @@ import {
   subscribeToChannelDoc,
   subscribeToChannelPosts,
   loadOlderChannelPosts,
-  createChannelPost,
   togglePostReaction,
   checkIsSubscribed,
   subscribeToChannel,
@@ -69,10 +68,11 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { channelPreview, getChannelPreviewSummary, rememberChannelPreviewSummary } from "@/lib/conversationPreview";
 import CopyMessageLink from "@/components/atoms/CopyMessageLink";
-import { prepareChatAttachment } from "@/lib/prepareChatAttachment";
+import { enqueueChannelPost, observeChannelOutboxFeed, useChannelOutbox } from "@/store/channel-outbox-store";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
 import ChannelPostCard from "./Channelpostcard";
+import PendingChannelPost from "./PendingChannelPost";
 import { TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import ChannelComposer from "./Channelcomposer";
 import GroupSearchBar from "../group/GroupSearchBar";
@@ -84,7 +84,6 @@ import {
   dayKey,
   formatDayLabel,
   toDate,
-  uploadPostImage,
 } from "./ChannelShared";
 import "./ChannelWindow.css";
 
@@ -559,6 +558,21 @@ export default function ChannelWindow({
   }, [isLiveFeedVisible]);
 
   const isOwner = channel?.ownerId === myUid;
+  const channelOutbox = useChannelOutbox((state) => state.messages);
+  const queuedPosts = useMemo(() => isOwner
+    ? channelOutbox.filter((post) => post.channelId === channelId && post.senderId === myUid)
+    : [], [channelId, channelOutbox, isOwner, myUid]);
+  const publishedIds = useMemo(() => new Set(queuedPosts.length ? posts.map((post) => post.id) : []), [posts, queuedPosts.length]);
+  const pendingPosts = useMemo(() => queuedPosts.filter((post) => !publishedIds.has(post.id)), [publishedIds, queuedPosts]);
+  const previousPendingCount = useRef(0);
+
+  useEffect(() => observeChannelOutboxFeed(channelId, myUid), [channelId, myUid]);
+
+  useEffect(() => {
+    if (postsChannelId !== channelId || !publishedIds.size) return;
+    useChannelOutbox.getState().confirm((post) =>
+      post.channelId === channelId && post.senderId === myUid && publishedIds.has(post.id));
+  }, [channelId, myUid, postsChannelId, publishedIds]);
 
   useLayoutEffect(() => {
     isNearBottomRef.current = true;
@@ -593,14 +607,16 @@ export default function ChannelWindow({
   useLayoutEffect(() => {
     const intent = scrollIntentRef.current;
     const el = scrollContainerRef.current;
-    if (!intent || !el || !isFeedVisible) return;
+    const addedPendingPost = pendingPosts.length > previousPendingCount.current;
+    previousPendingCount.current = pendingPosts.length;
+    if ((!intent && !addedPendingPost) || !el || !isFeedVisible) return;
     if (intent === "initial" || intent === "force" || isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
       isNearBottomRef.current = true;
       setShowScrollButton(false);
     }
     scrollIntentRef.current = null;
-  }, [channelId, channel?.id, posts, isFeedVisible]);
+  }, [channelId, channel?.id, posts, pendingPosts.length, isFeedVisible]);
 
   useEffect(() => {
     viewedIdsRef.current = new Set();
@@ -942,18 +958,9 @@ export default function ChannelWindow({
 
   const handlePost = useCallback(
     async (text: string, file: File | null) => {
+      scrollIntentRef.current = "force";
       try {
-        let imageUrl: string | undefined;
-        let media: { width: number; height: number } | undefined;
-        if (file) {
-          const attachment = await prepareChatAttachment(file);
-          if (auth.currentUser?.uid !== myUid) throw new Error("Account changed during upload");
-          const uploaded = await uploadPostImage(attachment);
-          imageUrl = uploaded.url;
-          media = { width: uploaded.width, height: uploaded.height };
-        }
-        scrollIntentRef.current = "force";
-        await createChannelPost(channelId, myUid, text, imageUrl, media);
+        await enqueueChannelPost(channelId, myUid, text, file);
       } catch (err) {
         console.error("Post failed:", err);
         scrollIntentRef.current = null;
@@ -1440,7 +1447,9 @@ export default function ChannelWindow({
             onMediaLoad={handleMediaLoad}
           />
 
-          {displayPosts.length === 0 && (
+          {pendingPosts.map((post) => <PendingChannelPost key={post.id} post={post} channelName={channel.name} />)}
+
+          {displayPosts.length === 0 && pendingPosts.length === 0 && (
             <div className="text-center text-zinc-600 text-sm py-10">
               No posts yet
             </div>

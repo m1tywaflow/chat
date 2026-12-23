@@ -1,11 +1,11 @@
-export type OutboxKind = "personal" | "group";
+export type OutboxKind = "personal" | "group" | "channel";
 type MessageKey = { senderId: string; id: string };
 export type UploadedAttachment = { url: string; width?: number; height?: number };
 
 export type PersistableOutboxMessage = MessageKey & {
   file: File | null;
   imageUrl?: string;
-  replyTo: { imageUrl?: string } | null;
+  replyTo?: { imageUrl?: string } | null;
   createdAt: Date;
   sendFailed: boolean;
   upload?: UploadedAttachment;
@@ -82,6 +82,11 @@ export function writeOutboxUpload(kind: OutboxKind, message: MessageKey, upload:
     };
     return request;
   });
+}
+
+export async function readOutboxUpload(kind: OutboxKind, { senderId, id }: MessageKey): Promise<UploadedAttachment | undefined> {
+  const record = await transact("readonly", (store) => store.get([kind, senderId, id]));
+  return record?.upload;
 }
 
 export function deleteOutboxMessage(kind: OutboxKind, { senderId, id }: MessageKey) {

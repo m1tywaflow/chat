@@ -383,34 +383,37 @@ export async function createChannelPost(
   channelId: string,
   authorId: string,
   text: string,
-  imageUrl?: string,
-  media?: { width: number; height: number }
+  postId: string,
+  media?: { url: string; width?: number; height?: number }
 ) {
-  const postRef = doc(collection(db, "channels", channelId, "posts"));
+  const postRef = doc(db, "channels", channelId, "posts", postId);
   const channelRef = doc(db, "channels", channelId);
 
   const channelUpdate: Record<string, any> = {
     lastPostAt: serverTimestamp(),
     lastPostId: postRef.id,
-    lastPostPreview: computePostPreview(text, imageUrl),
+    lastPostPreview: computePostPreview(text, media?.url),
   };
   await bumpUnreadForSubscribers(channelId, authorId, channelUpdate);
 
-  const batch = writeBatch(db);
-  batch.set(postRef, {
-    authorId,
-    text: text || "",
-    imageUrl: imageUrl || null,
-    ...(imageUrl && media
-      ? { imageWidth: media.width, imageHeight: media.height }
-      : {}),
-    createdAt: serverTimestamp(),
-    reactions: {},
-    commentCount: 0,
-    views: 0,
+  await runTransaction(db, async (transaction) => {
+    if (auth.currentUser?.uid !== authorId) throw new Error("Account changed during publication");
+    const existing = await transaction.get(postRef);
+    if (existing.exists()) return;
+
+    transaction.set(postRef, {
+      authorId,
+      text,
+      imageUrl: media?.url ?? null,
+      ...(media?.width ? { imageWidth: media.width } : {}),
+      ...(media?.height ? { imageHeight: media.height } : {}),
+      createdAt: serverTimestamp(),
+      reactions: {},
+      commentCount: 0,
+      views: 0,
+    });
+    transaction.update(channelRef, channelUpdate);
   });
-  batch.update(channelRef, channelUpdate);
-  await batch.commit();
 }
 
 export async function markChannelAsRead(channelId: string, uid: string) {
