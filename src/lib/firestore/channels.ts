@@ -21,7 +21,13 @@ import {
   arrayUnion,
   arrayRemove,
   writeBatch,
+  type DocumentData,
 } from "firebase/firestore";
+import {
+  collection as liteCollection,
+  getDocs as getLiteDocs,
+  getFirestore as getLiteFirestore,
+} from "firebase/firestore/lite";
 import { FirebaseError } from "firebase/app";
 import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
@@ -41,6 +47,9 @@ export type UserBrief = { username: string; avatarUrl: string | null };
 
 const USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const DELETE_BATCH_SIZE = 450;
+// Large channels use a plain map update to stay within Firestore's limit of
+// 500 field transforms per document, including the last-post timestamp.
+const COMPACT_UNREAD_THRESHOLD = 100;
 
 const userCache = new Map<string, { value: UserBrief | null; at: number }>();
 const userInflight = new Map<string, Promise<UserBrief | null>>();
@@ -386,20 +395,44 @@ export async function createChannelPost(
   postId: string,
   media?: { url: string; width?: number; height?: number }
 ) {
-  const postRef = doc(db, "channels", channelId, "posts", postId);
   const channelRef = doc(db, "channels", channelId);
-
-  const channelUpdate: Record<string, any> = {
-    lastPostAt: serverTimestamp(),
-    lastPostId: postRef.id,
-    lastPostPreview: computePostPreview(text, media?.url),
-  };
-  await bumpUnreadForSubscribers(channelId, authorId, channelUpdate);
-
-  await runTransaction(db, async (transaction) => {
+  const postRef = doc(channelRef, "posts", postId);
+  const assertAuthor = () => {
     if (auth.currentUser?.uid !== authorId) throw new Error("Account changed during publication");
-    const existing = await transaction.get(postRef);
+  };
+  assertAuthor();
+
+  // This one-shot server read does not need to populate the timeline's IndexedDB cache.
+  const subscribers = getLiteDocs(
+    liteCollection(getLiteFirestore(db.app), "channels", channelId, "subscribers")
+  );
+  const publication = runTransaction(db, async (transaction) => {
+    assertAuthor();
+    const [existing, membership] = await Promise.all([transaction.get(postRef), subscribers]);
+    assertAuthor();
     if (existing.exists()) return;
+
+    const channelUpdate: DocumentData = {
+      lastPostAt: serverTimestamp(),
+      lastPostId: postId,
+      lastPostPreview: computePostPreview(text, media?.url),
+    };
+    if (membership.size >= COMPACT_UNREAD_THRESHOLD) {
+      // Re-read on transaction retry so concurrent posts and read resets stay serialized.
+      const channel = await transaction.get(channelRef);
+      assertAuthor();
+      const counts = new Map<string, number>(Object.entries(channel.data()?.unreadCounts ?? {}));
+      for (const { id } of membership.docs) {
+        if (id === authorId) continue;
+        const previous = counts.get(id);
+        counts.set(id, typeof previous === "number" ? previous + 1 : 1);
+      }
+      channelUpdate.unreadCounts = Object.fromEntries(counts);
+    } else {
+      for (const { id } of membership.docs) {
+        if (id !== authorId) channelUpdate[`unreadCounts.${id}`] = increment(1);
+      }
+    }
 
     transaction.set(postRef, {
       authorId,
@@ -414,6 +447,7 @@ export async function createChannelPost(
     });
     transaction.update(channelRef, channelUpdate);
   });
+  await Promise.all([subscribers, publication]);
 }
 
 export async function markChannelAsRead(channelId: string, uid: string) {
