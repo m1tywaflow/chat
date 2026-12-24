@@ -29,9 +29,9 @@ export default function ComposerVideoPreview({ file, ...props }: Props) {
 
   useEffect(() => {
     if (!file) return;
-    preloadChatVideo(file);
+    const releasePreparation = preloadChatVideo(file);
     const request = requestPoster(file);
-    if (!request) return;
+    if (!request) return releasePreparation;
     let disposed = false;
     let url: string | undefined;
     request.then(blob => {
@@ -40,6 +40,7 @@ export default function ComposerVideoPreview({ file, ...props }: Props) {
       setPoster({ file, url });
     });
     return () => {
+      releasePreparation?.();
       disposed = true;
       if (url) URL.revokeObjectURL(url);
     };
