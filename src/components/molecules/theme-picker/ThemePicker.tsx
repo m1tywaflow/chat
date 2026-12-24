@@ -105,7 +105,7 @@ function ThemePreview({ theme }: { theme: CustomTheme }) {
   return (
     <span
       aria-hidden="true"
-      className="grid h-[4.25rem] grid-cols-[36%_1fr] overflow-hidden rounded-lg border border-white/10 sm:h-[7rem] xl:h-[8.75rem]"
+      className="grid h-[4.25rem] grid-cols-[36%_1fr] overflow-hidden rounded-lg border border-white/10 sm:h-[6.5rem] xl:h-[7.5rem]"
       style={{ backgroundColor: theme.chatBg, color: theme.text }}
     >
       <span className="flex flex-col justify-center gap-1.5 border-r border-current/10 p-1.5 sm:gap-2.5 sm:p-2.5" style={{ backgroundColor: theme.sideBarBg }}>

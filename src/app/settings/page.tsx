@@ -19,7 +19,7 @@ const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", Icon: Monitor },
 ] as const;
 const railAction = "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a996ff]";
-const railLink = `${railAction} text-white/75 hover:bg-white/[0.05] hover:text-white`;
+const railLink = `${railAction} text-white/75 hover:bg-[#2b2041] hover:text-white`;
 
 export default function SettingsPage() {
   const [uid, setUid] = useState<string | null>(null);
@@ -158,7 +158,7 @@ export default function SettingsPage() {
                 key={id}
                 href={`#${id}`}
                 aria-current={section === id ? "location" : undefined}
-                className={`${railLink} border-l-2 border-transparent aria-[current=location]:border-[#a996ff] aria-[current=location]:bg-linear-to-br aria-[current=location]:from-[#3f247f] aria-[current=location]:via-[#0a0b16] aria-[current=location]:to-[#070912] aria-[current=location]:text-white`}
+                className={`${railLink} aria-[current=location]:bg-[#211832] aria-[current=location]:text-white aria-[current=location]:hover:bg-[#2b2041]`}
               >
                 <Icon size={18} aria-hidden="true" />
                 {label}
@@ -167,20 +167,20 @@ export default function SettingsPage() {
           </div>
         </nav>
 
-        <div className="mx-auto w-full min-w-0 max-w-[82rem] px-4 pb-8 pt-6 sm:px-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-10 lg:pb-16 lg:pt-14 xl:px-12">
-          <h1 className="text-[2.25rem] font-semibold leading-tight tracking-[-0.04em] sm:text-[2.75rem] lg:text-[3.25rem]">
+        <div className="mx-auto w-full min-w-0 max-w-[64rem] px-4 pb-8 pt-6 sm:px-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:px-10 lg:pb-12 lg:pt-12 xl:px-12">
+          <h1 className="text-[2.125rem] font-semibold leading-tight tracking-[-0.04em] sm:text-[2.5rem] lg:text-[2.75rem]">
             Settings
           </h1>
 
-          <section id="profile" aria-labelledby="profile-title" tabIndex={-1} className="mt-7 scroll-mt-5 lg:mt-8">
-            <h2 id="profile-title" className="text-[1.375rem] font-semibold tracking-[-0.025em] sm:text-[1.625rem]">
+          <section id="profile" aria-labelledby="profile-title" tabIndex={-1} className="mt-6 scroll-mt-5 lg:mt-7">
+            <h2 id="profile-title" className="text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
               Profile
             </h2>
 
-            <div className="mt-4 grid min-w-0 gap-5 sm:grid-cols-[8rem_minmax(0,1fr)] lg:mt-5 lg:gap-8 xl:grid-cols-[10rem_minmax(0,1fr)]">
-              <div className="flex min-w-0 items-center gap-3 sm:flex-col sm:border-r sm:border-white/[0.08] sm:pr-5 sm:pt-3">
+            <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-5 lg:gap-6">
+              <div className="flex min-w-0 items-center gap-3 sm:flex-col sm:border-r sm:border-white/[0.08] sm:pr-4 sm:pt-2">
                 <div
-                  className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-semibold sm:size-20 sm:rounded-[1.25rem] sm:text-3xl lg:size-24"
+                  className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-semibold sm:size-16 sm:rounded-2xl sm:text-2xl lg:size-[4.5rem]"
                   style={{ backgroundColor: DEFAULT_DARK.msgBg }}
                 >
                   {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : <span aria-hidden="true">{initial}</span>}
@@ -191,7 +191,7 @@ export default function SettingsPage() {
               </div>
 
               <form
-                className="min-w-0 space-y-4"
+                className="min-w-0 space-y-3"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void save();
@@ -213,7 +213,7 @@ export default function SettingsPage() {
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={30}
-                    className="block min-h-11 w-full rounded-xl bg-transparent px-3.5 text-base text-white outline-none placeholder:text-white/40"
+                    className="block min-h-11 w-full rounded-xl bg-transparent px-3 text-base text-white outline-none placeholder:text-white/40 sm:min-h-10 sm:text-sm"
                   />
                 </Field>
 
@@ -226,7 +226,7 @@ export default function SettingsPage() {
                     placeholder="Tell something about yourself"
                     maxLength={BIO_MAX}
                     rows={2}
-                    className="block min-h-[4.25rem] w-full resize-y rounded-xl bg-transparent px-3.5 py-2.5 text-base leading-relaxed text-white outline-none placeholder:text-white/40"
+                    className="block min-h-16 w-full resize-y rounded-xl bg-transparent px-3 py-2 text-base leading-relaxed text-white outline-none placeholder:text-white/40 sm:min-h-[3.75rem] sm:text-sm"
                   />
                 </Field>
 
@@ -275,9 +275,9 @@ export default function SettingsPage() {
             id="appearance"
             aria-labelledby="appearance-title"
             tabIndex={-1}
-            className="mt-7 scroll-mt-5 border-t border-white/[0.08] pt-5 lg:mt-8 lg:pt-6"
+            className="mt-6 scroll-mt-5 border-t border-white/[0.08] pt-5 lg:mt-7"
           >
-            <h2 id="appearance-title" className="mb-4 text-[1.375rem] font-semibold tracking-[-0.025em] sm:text-[1.625rem]">
+            <h2 id="appearance-title" className="mb-3 text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
               Appearance
             </h2>
             <ThemePicker />
