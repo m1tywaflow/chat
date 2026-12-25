@@ -836,16 +836,6 @@ export async function unpinChannelPost(channelId: string) {
   await updateDoc(doc(db, "channels", channelId), buildChannelPinPatch([]));
 }
 
-export async function togglePinChannel(
-  uid: string,
-  channelId: string,
-  pinned: boolean
-) {
-  await updateDoc(doc(db, "users", uid), {
-    [`pinnedChannels.${channelId}`]: pinned,
-  });
-}
-
 export async function forwardMessageToChannel(
   channelId: string,
   myUid: string,

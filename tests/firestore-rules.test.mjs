@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { deleteApp, initializeApp } from "firebase/app";
+import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from "firebase-admin/app";
+import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import {
   arrayRemove,
   arrayUnion,
   collection,
   connectFirestoreEmulator,
+  deleteField,
   deleteDoc,
   doc,
   getDocFromServer,
@@ -20,6 +23,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+import { conversationPinsRef, migrateConversationPins, saveConversationPins } from "../src/lib/firestore/conversationPins.ts";
 
 const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
 if (endpoint && !/^127\.0\.0\.1:\d+$/.test(endpoint)) {
@@ -58,6 +62,50 @@ rulesTest("profile links stay public while drafts belong to one user", async () 
   await setDoc(doc(owner, "users", ownerId, "drafts", "chat"), { text: "draft" });
   await denied(getDocFromServer(doc(member, "users", ownerId, "drafts", "chat")));
   await denied(updateDoc(doc(member, "users", ownerId), { online: false }));
+});
+
+rulesTest("conversation pins and sort order migrate from public profiles to owner-only settings", async () => {
+  const uid = `pins-${runId}`;
+  const ownerClient = client(uid);
+  const profile = doc(ownerClient, "users", uid);
+  const pins = conversationPinsRef(ownerClient, uid);
+  const legacy = {
+    pinnedChats: { first: true, second: true },
+    pinnedGroups: { group: true },
+    pinnedChannels: { channel: true },
+    order: { first: 0, group: 1, channel: 2 },
+  };
+  await denied(setDoc(profile, { username: "test_pins", ...legacy }));
+  const adminApp = initializeAdminApp({ projectId }, `legacy-pins-${runId}`);
+  try {
+    await getAdminFirestore(adminApp).doc(profile.path).set({ username: "test_pins", ...legacy });
+    await updateDoc(profile, { bio: "A profile edit with legacy settings still present." });
+    await denied(updateDoc(profile, { "order.first": 3 }));
+    await denied(updateDoc(profile, { pinnedChats: {} }));
+    await saveConversationPins(ownerClient, uid, { pinnedChats: { second: false } }, false);
+    await Promise.all([
+      migrateConversationPins(ownerClient, uid),
+      saveConversationPins(ownerClient, uid, { pinnedGroups: { extra: true } }, true),
+    ]);
+    assert.deepEqual((await getDocFromServer(pins)).data(), {
+      ...legacy,
+      pinnedChats: { first: true, second: false },
+      pinnedGroups: { group: true, extra: true },
+    });
+    await saveConversationPins(ownerClient, uid, { order: { channel: 0, first: 2 } }, false);
+    assert.deepEqual((await getDocFromServer(pins)).data().order, { group: 1, channel: 0, first: 2 });
+    for (const other of [member, guest]) {
+      const publicProfile = await getDocFromServer(doc(other, profile.path));
+      assert.deepEqual(publicProfile.data(), { username: "test_pins", bio: "A profile edit with legacy settings still present." });
+      await denied(getDocFromServer(conversationPinsRef(other, uid)));
+      await denied(setDoc(conversationPinsRef(other, uid), { order: {} }, { merge: true }));
+      await denied(deleteDoc(conversationPinsRef(other, uid)));
+    }
+    await denied(updateDoc(profile, { pinnedChannels: { channel: true } }));
+    await updateDoc(profile, { order: deleteField() });
+  } finally {
+    await deleteAdminApp(adminApp);
+  }
 });
 
 rulesTest("archive membership stays private and changes independently for each conversation", async () => {

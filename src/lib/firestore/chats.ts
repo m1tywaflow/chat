@@ -710,15 +710,6 @@ export async function pinMessage(
   await updateDoc(doc(db, "chats", chatId), buildPinPatch([]));
 }
 
-export async function togglePinChat(
-  userId: string,
-  chatId: string,
-  pinned: boolean
-) {
-  await updateDoc(doc(db, "users", userId), {
-    [`pinnedChats.${chatId}`]: pinned,
-  });
-}
 export async function forwardMessageToChat(
   targetChatId: string,
   myUid: string,

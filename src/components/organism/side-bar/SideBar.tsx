@@ -13,23 +13,27 @@ import {
   subscribeToUserChats,
   type IncomingPersonalMessage,
   createOrGetChat,
-  togglePinChat,
   markChatAsRead,
 } from "@/lib/firestore/chats";
 import { getUserById, ensureUsernameLower } from "@/lib/firestore/users";
 import { SIDEBAR_SEARCH_TABS, type SidebarSearchTab } from "@/lib/sidebarSearch";
 import {
   subscribeToMyChannels,
-  togglePinChannel,
   unsubscribeFromChannel,
   deleteChannel,
 } from "@/lib/firestore/channels";
 import {
-  togglePinGroup,
   leaveGroup,
   deleteGroup,
 } from "@/lib/firestore/groups";
-import { setConversationOrder } from "@/lib/firestore/order";
+import {
+  conversationPinsRef,
+  migrateConversationPins,
+  pinFields,
+  readLegacyConversationPins,
+  saveConversationPins,
+  type ConversationPins,
+} from "@/lib/firestore/conversationPins";
 import {
   buildConversationItems,
   openConversation,
@@ -102,6 +106,8 @@ interface DeleteConfirm {
   isOwner?: boolean;
 }
 
+const EMPTY_PINS: ConversationPins = {};
+
 const AVATARS_TO_PRELOAD = 12;
 const SEARCH_TAB_LABELS = { chats: "Chats", channels: "Channels", people: "People" };
 
@@ -142,12 +148,13 @@ export default function SideBar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTab, setSearchTab] = useState<SidebarSearchTab>("chats");
   const [showProfile, setShowProfile] = useState(false);
-  const [pinnedChats, setPinnedChats] = useState<Record<string, boolean>>({});
-  const [pinnedChannels, setPinnedChannels] = useState<Record<string, boolean>>(
-    {}
-  );
-  const [pinnedGroups, setPinnedGroups] = useState<Record<string, boolean>>({});
-  const [order, setOrder] = useState<Record<string, number>>({});
+  const [legacyPinSnapshot, setLegacyPinSnapshot] = useState<{ uid: string; pins: ConversationPins | null } | null>(null);
+  const [privatePinSnapshot, setPrivatePinSnapshot] = useState<{ uid: string; pins: ConversationPins | null } | null>(null);
+  const [pinSaveFailedFor, setPinSaveFailedFor] = useState<string | null>(null);
+  const legacyPins = legacyPinSnapshot?.uid === uid ? legacyPinSnapshot?.pins : null;
+  const privatePins = privatePinSnapshot?.uid === uid ? privatePinSnapshot?.pins : null;
+  const pins = privatePins ?? legacyPins ?? EMPTY_PINS;
+  const hasLegacyPins = Boolean(legacyPins);
   const [myUsername, setMyUsername] = useState("");
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirm | null>(
@@ -226,10 +233,7 @@ export default function SideBar() {
     if (!firebaseUser) return;
     const unsub = onSnapshot(doc(db, "users", firebaseUser.uid), (snap) => {
       const data = snap.data();
-      setPinnedChats(data?.pinnedChats || {});
-      setPinnedChannels(data?.pinnedChannels || {});
-      setPinnedGroups(data?.pinnedGroups || {});
-      setOrder(data?.order || {});
+      setLegacyPinSnapshot({ uid: firebaseUser.uid, pins: readLegacyConversationPins(data) });
       setMyUsername(data?.username || "");
       setUserDocLoadedFor(firebaseUser.uid);
       ensureUsernameLower(
@@ -242,6 +246,28 @@ export default function SideBar() {
     });
     return () => unsub();
   }, [firebaseUser]);
+
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(conversationPinsRef(db, uid), (snapshot) => {
+      setPrivatePinSnapshot({ uid, pins: snapshot.exists() ? snapshot.data() : null });
+    }, (error) => {
+      setPrivatePinSnapshot({ uid, pins: null });
+      console.warn("Couldn’t load pinned conversations:", error);
+    });
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid || !hasLegacyPins) return;
+    const migrate = () => {
+      void migrateConversationPins(db, uid).catch((error) => {
+        console.warn("Couldn’t move pinned conversations to private settings:", error);
+      });
+    };
+    migrate();
+    window.addEventListener("online", migrate);
+    return () => window.removeEventListener("online", migrate);
+  }, [uid, hasLegacyPins]);
 
   function changeSearch(value: string) {
     setQuery(value);
@@ -343,14 +369,19 @@ export default function SideBar() {
 
   async function handlePin() {
     if (!ctxMenu || !firebaseUser) return;
-    if (ctxMenu.type === "chat") {
-      await togglePinChat(firebaseUser.uid, ctxMenu.id, !ctxMenu.pinned);
-    } else if (ctxMenu.type === "channel") {
-      await togglePinChannel(firebaseUser.uid, ctxMenu.id, !ctxMenu.pinned);
-    } else {
-      await togglePinGroup(firebaseUser.uid, ctxMenu.id, !ctxMenu.pinned);
-    }
+    await savePins({ [pinFields[ctxMenu.type]]: { [ctxMenu.id]: !ctxMenu.pinned } });
     setCtxMenu(null);
+  }
+
+  async function savePins(patch: ConversationPins) {
+    if (!uid) return;
+    setPinSaveFailedFor(null);
+    try {
+      await saveConversationPins(db, uid, patch, hasLegacyPins);
+    } catch (error) {
+      console.warn("Couldn’t update pinned conversations:", error);
+      setPinSaveFailedFor(uid);
+    }
   }
 
   async function handleMarkRead(chatId: string) {
@@ -429,7 +460,7 @@ export default function SideBar() {
     ids.splice(from, 1);
     ids.splice(to, 0, draggedId);
     const orderIds = mergePinOrder(allPinned.map((item) => item.id), ids);
-    await setConversationOrder(firebaseUser.uid, orderIds);
+    await savePins({ order: Object.fromEntries(orderIds.map((id, index) => [id, index])) });
   }
 
   const { inbox, archived } = useMemo(() => {
@@ -463,12 +494,12 @@ export default function SideBar() {
   const { allPinned, pinnedList, mergedList } = useMemo(() => {
     const isPinned = (item: ConversationItem) =>
       item.type === "chat"
-        ? !item.data.isSaved && pinnedChats[item.id]
+        ? !item.data.isSaved && pins.pinnedChats?.[item.id]
         : item.type === "channel"
-          ? pinnedChannels[item.id]
-          : pinnedGroups[item.id];
+          ? pins.pinnedChannels?.[item.id]
+          : pins.pinnedGroups?.[item.id];
 
-    const allPinned = sortConversationItems([...inbox, ...archived].filter(isPinned), order);
+    const allPinned = sortConversationItems([...inbox, ...archived].filter(isPinned), pins.order ?? {});
     return {
       allPinned,
       pinnedList: allPinned.filter((item) => archive.keys.has(conversationKey(item)) === archiveOpen),
@@ -480,16 +511,14 @@ export default function SideBar() {
     archiveOpen,
     archived,
     inbox,
-    order,
-    pinnedChannels,
-    pinnedChats,
-    pinnedGroups,
+    pins,
   ]);
 
   const chatsLoaded = chatsLoadedFor === firebaseUser?.uid;
   const channelsLoaded = channelsLoadedFor === firebaseUser?.uid;
   const userDocLoaded = userDocLoadedFor === firebaseUser?.uid;
-  const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded && archive.loaded;
+  const ready = chatsLoaded && channelsLoaded && groupsLoaded && userDocLoaded &&
+    privatePinSnapshot?.uid === uid && archive.loaded;
   const searchReady = chatsLoaded && channelsLoaded && groupsLoaded;
   const warmedForRef = useRef({ uid: null as string | null, types: new Set<string>() });
 
@@ -902,6 +931,15 @@ export default function SideBar() {
                 {SEARCH_TAB_LABELS[tab]}
               </button>
             ))}
+          </div>
+        )}
+
+        {pinSaveFailedFor === uid && pinSaveFailedFor !== null && (
+          <div role="alert" className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]">
+            Couldn’t update pinned conversations. Try again.
+            <button type="button" aria-label="Dismiss" onClick={() => setPinSaveFailedFor(null)} className="cursor-pointer p-1">
+              <X size={15} />
+            </button>
           </div>
         )}
 

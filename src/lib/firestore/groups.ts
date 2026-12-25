@@ -730,16 +730,6 @@ export async function pinGroupMessage(
   await updateDoc(doc(db, "groups", groupId), buildPinPatch([]));
 }
 
-export async function togglePinGroup(
-  uid: string,
-  groupId: string,
-  pinned: boolean
-): Promise<void> {
-  await updateDoc(doc(db, "users", uid), {
-    [`pinnedGroups.${groupId}`]: pinned,
-  });
-}
-
 export async function leaveGroup(
   groupId: string,
   uid: string,
