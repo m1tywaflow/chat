@@ -134,7 +134,7 @@ public/
 
 ### Prerequisites
 
-- Node.js and npm
+- Node.js 24.12 or later within the 24.x line, and npm
 - A Firebase project (Auth and Firestore)
 - A LiveKit project
 - A Cloudinary account
@@ -175,6 +175,17 @@ run `npm run build:chat-video` before `npm run electron:dev`.
 npm run dist
 ```
 
+### Microsoft Store package
+
+On Windows, run `npm run dist:store -- --qa` to build an x64 AppX with a local test identity. The package is written to `dist/store-qa`.
+
+For a Store build, reserve the app name in Partner Center and set the following environment variables from the app's product identity. Then run `npm run dist:store` to create the package in `dist/store`.
+
+- `NEXO_STORE_IDENTITY_NAME` for Package/Identity/Name
+- `NEXO_STORE_PUBLISHER` for Package/Identity/Publisher
+- `NEXO_STORE_PUBLISHER_DISPLAY_NAME` for the publisher display name
+
+Before submitting, run the [Windows App Certification Kit](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-app-certification-kit). The Store listing also needs a public privacy policy, and Nexo needs published content guidelines and an in-app way to report harmful user content. See the [Microsoft Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies#105-personal-information).
 
 ## License
 

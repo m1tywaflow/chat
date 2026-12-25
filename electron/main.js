@@ -35,6 +35,7 @@ const isDev = !app.isPackaged;
 const APP_URL = isDev
   ? "http://localhost:3000"
   : "https://chat-vert-nu-34.vercel.app/";
+const APP_ORIGIN = new URL(APP_URL).origin;
 
 registerChatVideo({ app, ipcMain, getWindow: () => mainWindow, appUrl: APP_URL });
 
@@ -52,158 +53,25 @@ const ALLOWED_PERMISSIONS = new Set([
   "clipboard-sanitized-write",
 ]);
 
-const PICKER_HTML = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-* { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; }
-body {
-  background: #0d0b17;
-  color: #f3f1fa;
-  font: 13px system-ui, sans-serif;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(169, 150, 255, 0.18);
-  user-select: none;
-}
-header {
-  padding: 18px 20px 12px;
-  font-size: 15px;
-  font-weight: 600;
-  -webkit-app-region: drag;
-}
-main {
-  flex: 1;
-  overflow: auto;
-  padding: 4px 20px 12px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  align-content: start;
-}
-.card {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 8px;
-  cursor: pointer;
-  min-width: 0;
-  transition: border-color 0.12s, background 0.12s;
-}
-.card:hover { background: rgba(255, 255, 255, 0.07); }
-.card.sel { border-color: #7c5cff; background: rgba(124, 92, 255, 0.14); }
-.card img.t {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  display: block;
-  background: #07060d;
-}
-.name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: #d7d1ef;
-  min-width: 0;
-}
-.name img { width: 14px; height: 14px; flex: none; }
-.name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-label { display: flex; align-items: center; gap: 6px; color: #a9a3c0; cursor: pointer; margin-right: auto; }
-label.hidden { display: none; }
-input[type=checkbox] { accent-color: #7c5cff; }
-button {
-  font: inherit;
-  padding: 8px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  cursor: pointer;
-}
-button:hover { background: rgba(255, 255, 255, 0.1); }
-button.primary { background: linear-gradient(135deg, #7c5cff, #5b3df0); border-color: rgba(169, 150, 255, 0.35); }
-button:disabled { opacity: 0.4; cursor: default; }
-</style>
-</head>
-<body>
-<header>Share your screen</header>
-<main id="grid"></main>
-<footer>
-  <label id="audioLabel" class="hidden"><input type="checkbox" id="audio">Share system audio</label>
-  <button id="cancel">Cancel</button>
-  <button id="share" class="primary" disabled>Share</button>
-</footer>
-<script>
-const { ipcRenderer } = require("electron");
-let selected = null;
-let selectedCard = null;
-const grid = document.getElementById("grid");
-const shareBtn = document.getElementById("share");
-const audio = document.getElementById("audio");
-
-function send(payload) {
-  ipcRenderer.send("screen-picker-choice", payload);
+function isAppUrl(url) {
+  const parsed = URL.parse(url);
+  return parsed?.origin === APP_ORIGIN && !parsed.username && !parsed.password &&
+    (parsed.protocol === "https:" || parsed.protocol === "http:");
 }
 
-function confirmChoice() {
-  if (selected) send({ id: selected, audio: audio.checked });
+function isAppContents(contents) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() &&
+    contents === mainWindow.webContents && isAppUrl(contents.getURL()));
 }
 
-function select(card, id) {
-  if (selectedCard) selectedCard.classList.remove("sel");
-  selectedCard = card;
-  selected = id;
-  card.classList.add("sel");
-  shareBtn.disabled = false;
+function isAppFrame(frame) {
+  return Boolean(frame && mainWindow && !mainWindow.isDestroyed() &&
+    frame === mainWindow.webContents.mainFrame && isAppUrl(frame.url));
 }
 
-ipcRenderer.on("screen-picker-items", function (_e, data) {
-  if (data.canShareAudio) document.getElementById("audioLabel").classList.remove("hidden");
-  data.items.forEach(function (item) {
-    const card = document.createElement("div");
-    card.className = "card";
-
-    const thumb = document.createElement("img");
-    thumb.className = "t";
-    thumb.src = item.thumb;
-
-    const name = document.createElement("div");
-    name.className = "name";
-    if (item.icon) {
-      const icon = document.createElement("img");
-      icon.src = item.icon;
-      name.appendChild(icon);
-    }
-    const text = document.createElement("span");
-    text.textContent = item.name;
-    name.appendChild(text);
-
-    card.appendChild(thumb);
-    card.appendChild(name);
-    card.addEventListener("click", function () { select(card, item.id); });
-    card.addEventListener("dblclick", function () { select(card, item.id); confirmChoice(); });
-    grid.appendChild(card);
-  });
-});
-
-document.getElementById("cancel").addEventListener("click", function () { send(null); });
-shareBtn.addEventListener("click", confirmChoice);
-document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape") send(null);
-  if (e.key === "Enter") confirmChoice();
-});
-</script>
-</body>
-</html>`;
+function isAppMessage(event) {
+  return isAppContents(event.sender) && isAppFrame(event.senderFrame);
+}
 
 function loadTrayIcon(iconPath, fallbackPath) {
   const icon = nativeImage.createFromPath(iconPath);
@@ -230,9 +98,26 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
     frame: false,
     autoHideMenuBar: true,
+  });
+  const contents = mainWindow.webContents;
+  const guardNavigation = (event) => {
+    if (event.isMainFrame && !isAppUrl(event.url)) event.preventDefault();
+  };
+  contents.on("will-frame-navigate", guardNavigation);
+  contents.on("will-redirect", guardNavigation);
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(({ url }) => {
+    const link = URL.parse(url);
+    if (isAppContents(contents) && link &&
+        (link.protocol === "https:" || link.protocol === "http:") &&
+        !link.username && !link.password) {
+      void shell.openExternal(link.href).catch(() => console.warn("[navigation] Could not open link"));
+    }
+    return { action: "deny" };
   });
   diagnostics?.watch(mainWindow.webContents);
   mainWindow.on("maximize", () => {
@@ -307,31 +192,29 @@ function createWindow() {
   });
 }
 
-ipcMain.on("window-minimize", () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
+ipcMain.on("window-minimize", (event) => {
+  if (isAppMessage(event)) {
     mainWindow.minimize();
   }
 });
 
-ipcMain.on("window-maximize", () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+ipcMain.on("window-maximize", (event) => {
+  if (!isAppMessage(event)) return;
 
   mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
 });
 
-ipcMain.on("window-close", () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
+ipcMain.on("window-close", (event) => {
+  if (isAppMessage(event)) {
     mainWindow.close();
   }
 });
 
-ipcMain.handle("window-is-maximized", () => {
-  return Boolean(
-    mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()
-  );
+ipcMain.handle("window-is-maximized", (event) => {
+  return isAppMessage(event) && mainWindow.isMaximized();
 });
 
-function pickDisplaySource(sources) {
+function pickDisplaySource(sources, canShareAudio) {
   return new Promise((resolve) => {
     if (pickerWindow && !pickerWindow.isDestroyed()) {
       pickerWindow.close();
@@ -343,19 +226,17 @@ function pickDisplaySource(sources) {
       if (settled) return;
       settled = true;
       ipcMain.removeListener("screen-picker-choice", onChoice);
-      const win = pickerWindow;
-      pickerWindow = null;
-      if (win && !win.isDestroyed()) win.close();
+      if (pickerWindow === win) pickerWindow = null;
+      if (!win.isDestroyed()) win.close();
       resolve(result);
     };
 
     const onChoice = (event, payload) => {
-      if (!pickerWindow || pickerWindow.isDestroyed()) return;
-      if (event.sender !== pickerWindow.webContents) return;
-      finish(payload && typeof payload.id === "string" ? payload : null);
+      if (win.isDestroyed() || event.sender !== win.webContents ||
+          event.senderFrame !== win.webContents.mainFrame) return;
+      const source = sources.find((item) => item.id === payload?.id);
+      finish(source ? { source, audio: canShareAudio && payload.audio === true } : null);
     };
-
-    ipcMain.on("screen-picker-choice", onChoice);
 
     const items = sources.map((s) => ({
       id: s.id,
@@ -378,18 +259,23 @@ function pickDisplaySource(sources) {
       maximizable: false,
       backgroundColor: "#0d0b17",
       webPreferences: {
-        contextIsolation: false,
-        nodeIntegration: true,
-        sandbox: false,
+        preload: path.join(__dirname, "screen-picker/preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
       },
     });
     pickerWindow = win;
+    ipcMain.on("screen-picker-choice", onChoice);
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (event) => event.preventDefault());
+    win.webContents.on("will-redirect", (event) => event.preventDefault());
 
     win.webContents.once("did-finish-load", () => {
       if (win.isDestroyed()) return;
       win.webContents.send("screen-picker-items", {
         items,
-        canShareAudio: process.platform === "win32",
+        canShareAudio,
       });
     });
 
@@ -400,9 +286,7 @@ function pickDisplaySource(sources) {
     win.on("closed", () => finish(null));
 
     win
-      .loadURL(
-        "data:text/html;charset=utf-8," + encodeURIComponent(PICKER_HTML)
-      )
+      .loadFile(path.join(__dirname, "screen-picker/index.html"))
       .catch((err) => {
         console.error("[picker loadURL] failed:", err);
         finish(null);
@@ -413,11 +297,23 @@ function pickDisplaySource(sources) {
 function setupSession() {
   const ses = session.defaultSession;
 
-  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(ALLOWED_PERMISSIONS.has(permission));
+  ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(ALLOWED_PERMISSIONS.has(permission) && isAppContents(contents) &&
+      details.isMainFrame && isAppUrl(details.requestingUrl));
   });
 
-  ses.setDisplayMediaRequestHandler(async (_request, callback) => {
+  ses.setPermissionCheckHandler((contents, permission, origin, details) =>
+    ALLOWED_PERMISSIONS.has(permission) && isAppContents(contents) &&
+    details.isMainFrame && isAppUrl(origin)
+  );
+
+  ses.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!request.userGesture || !request.videoRequested ||
+        !isAppUrl(request.securityOrigin) || !isAppFrame(request.frame)) {
+      callback({});
+      return;
+    }
+    const requestingUrl = request.frame.url;
     try {
       const sources = await desktopCapturer.getSources({
         types: ["screen", "window"],
@@ -431,22 +327,17 @@ function setupSession() {
         return;
       }
 
-      const choice = await pickDisplaySource(available);
-      if (!choice) {
+      const canShareAudio = process.platform === "win32" && request.audioRequested;
+      const choice = await pickDisplaySource(available, canShareAudio);
+      if (!choice || !isAppFrame(request.frame) || request.frame.url !== requestingUrl) {
         callback({});
         return;
       }
 
-      const source = available.find((s) => s.id === choice.id);
-      if (!source) {
-        callback({});
-        return;
-      }
-
-      if (choice.audio && process.platform === "win32") {
-        callback({ video: source, audio: "loopback" });
+      if (choice.audio) {
+        callback({ video: choice.source, audio: "loopback" });
       } else {
-        callback({ video: source });
+        callback({ video: choice.source });
       }
     } catch (err) {
       console.error("[display-media] failed:", err);
@@ -511,7 +402,7 @@ function createTray() {
 }
 
 ipcMain.on("new-message", (event, data) => {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+  if (!isAppMessage(event)) return;
   if (typeof data?.chatId !== "string" || !data.chatId) return;
 
   unreadCount++;
@@ -525,7 +416,8 @@ ipcMain.on("new-message", (event, data) => {
   });
 });
 
-ipcMain.on("reset-unread", () => {
+ipcMain.on("reset-unread", (event) => {
+  if (!isAppMessage(event)) return;
   unreadCount = 0;
   updateTrayIcon();
 

@@ -2,6 +2,9 @@
   "name": "chatik",
   "version": "0.1.6",
   "private": true,
+  "engines": {
+    "node": "^24.12.0"
+  },
   "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
@@ -11,6 +14,7 @@
     "build:chat-video": "cargo build --release --locked --manifest-path rust/chat-video/Cargo.toml --target-dir build/chat-video",
     "start": "next start",
     "dist": "electron-builder",
+    "dist:store": "node scripts/build-store.cjs",
     "lint": "eslint",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "next build && electron-builder"
@@ -18,15 +22,15 @@
   "dependencies": {
     "@livekit/components-react": "^2.9.24",
     "@livekit/components-styles": "^1.2.0",
-    "firebase": "^12.15.0",
-    "firebase-admin": "^13.5.0",
+    "firebase": "13.5.1",
+    "firebase-admin": "14.7.0",
     "liquid-glass-react": "^1.1.1",
     "livekit-client": "^2.22.0",
     "livekit-server-sdk": "^2.18.0",
     "lucide-react": "^1.3.0",
     "mediabunny": "1.66.8",
     "modern-screenshot": "^4.7.0",
-    "next": "^16.3.0",
+    "next": "^16.5.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "webm-fix-duration": "^1.0.1",
@@ -39,11 +43,12 @@
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
     "concurrently": "^10.0.3",
-    "electron": "^43.0.0",
+    "electron": "43.10.1",
     "electron-builder": "^26.15.3",
     "electron-icon-builder": "^2.0.1",
     "eslint": "^9",
     "eslint-config-next": "^16.3.0",
+    "sharp": "0.35.6",
     "tailwindcss": "^4",
     "typescript": "^5",
     "wait-on": "^9.0.10"
@@ -52,6 +57,13 @@
     "appId": "com.mitywa.chat",
     "productName": "Nexo",
     "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "compression": "maximum",
     "afterPack": "scripts/pack-chat-video.cjs",
     "electronLanguages": [

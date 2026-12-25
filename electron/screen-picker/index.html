@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  background: #0d0b17;
+  color: #f3f1fa;
+  font: 13px system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(169, 150, 255, 0.18);
+  user-select: none;
+}
+header {
+  padding: 18px 20px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  -webkit-app-region: drag;
+}
+main {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 20px 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  align-content: start;
+}
+.card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s, background 0.12s;
+}
+.card:hover { background: rgba(255, 255, 255, 0.07); }
+.card.sel { border-color: #7c5cff; background: rgba(124, 92, 255, 0.14); }
+.card img.t {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  background: #07060d;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #d7d1ef;
+  min-width: 0;
+}
+.name img { width: 14px; height: 14px; flex: none; }
+.name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+label { display: flex; align-items: center; gap: 6px; color: #a9a3c0; cursor: pointer; margin-right: auto; }
+label.hidden { display: none; }
+input[type=checkbox] { accent-color: #7c5cff; }
+button {
+  font: inherit;
+  padding: 8px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.1); }
+button.primary { background: linear-gradient(135deg, #7c5cff, #5b3df0); border-color: rgba(169, 150, 255, 0.35); }
+button:disabled { opacity: 0.4; cursor: default; }
+</style>
+</head>
+<body>
+<header>Share your screen</header>
+<main id="grid"></main>
+<footer>
+  <label id="audioLabel" class="hidden"><input type="checkbox" id="audio">Share system audio</label>
+  <button id="cancel">Cancel</button>
+  <button id="share" class="primary" disabled>Share</button>
+</footer>
+<script src="renderer.js"></script>
+</body>
+</html>
