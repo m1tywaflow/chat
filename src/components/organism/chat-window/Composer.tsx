@@ -1044,7 +1044,7 @@ const Composer = memo(forwardRef<ComposerHandle, Props>(function Composer(
                     </button>
                 ) : (
                     <div className="shrink-0 mb-[6px]">
-                        <VoiceRecordButton onSend={onSendVoice} />
+                        <VoiceRecordButton onSend={onSendVoice} privateChatId={chatId} />
                     </div>
                 )}
             </div>

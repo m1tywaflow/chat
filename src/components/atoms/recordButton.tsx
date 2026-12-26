@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, Send, Trash2 } from "lucide-react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { uploadPrivateChatMedia } from "@/lib/chatMediaClient";
+import { uploadVoice } from "@/lib/voice";
 
 const CANCEL_THRESHOLD = 80;
 
@@ -10,17 +12,23 @@ type Mode = "hold" | "toggle";
 
 export default function VoiceRecordButton({
   onSend,
+  privateChatId,
 }: {
   onSend: (r: {
     audioUrl: string;
     duration: number;
     waveform: number[];
+    chatId?: string;
   }) => void;
+  privateChatId?: string;
 }) {
   const startXRef = useRef(0);
   const [mode, setMode] = useState<Mode>("hold");
+  const upload = useCallback(async (blob: Blob) => privateChatId
+    ? { ...await uploadPrivateChatMedia(blob, privateChatId, "voice"), chatId: privateChatId }
+    : uploadVoice(blob), [privateChatId]);
   const { isRecording, elapsed, willCancel, setWillCancel, start, stop } =
-    useVoiceRecorder(onSend);
+    useVoiceRecorder(onSend, upload);
 
   const isToggleRecording = isRecording && mode === "toggle";
   const isHoldRecording = isRecording && mode === "hold";

@@ -5,6 +5,7 @@ interface RecordResult {
   audioUrl: string;
   duration: number;
   waveform: number[];
+  chatId?: string;
 }
 
 const MIME_CANDIDATES = [
@@ -21,7 +22,10 @@ const pickMime = () =>
 const MIN_DURATION_MS = 600;
 const MIC_IDLE_MS = 10_000; 
 
-export function useVoiceRecorder(onFinish: (r: RecordResult) => void) {
+export function useVoiceRecorder(
+  onFinish: (r: RecordResult) => void,
+  upload: (blob: Blob) => Promise<{ url: string; duration: number; chatId?: string }> = uploadVoice,
+) {
   const [isRecording, setIsRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [willCancel, setWillCancel] = useState(false);
@@ -131,12 +135,13 @@ export function useVoiceRecorder(onFinish: (r: RecordResult) => void) {
       try {
         const [waveform, uploaded] = await Promise.all([
           getWaveform(blob),
-          uploadVoice(blob),
+          upload(blob),
         ]);
         onFinishRef.current({
           audioUrl: uploaded.url,
           duration: Math.max(1, Math.round(durationMs / 1000)),
           waveform,
+          chatId: uploaded.chatId,
         });
       } catch (err) {
         console.error("Voice send failed:", err);
@@ -149,7 +154,7 @@ export function useVoiceRecorder(onFinish: (r: RecordResult) => void) {
       () => setElapsed(Math.floor((performance.now() - startedAtRef.current) / 1000)),
       250
     );
-  }, [scheduleMicClose, stopTimer]);
+  }, [scheduleMicClose, stopTimer, upload]);
 
   const stop = useCallback((cancel = false) => {
     const recorder = recorderRef.current;

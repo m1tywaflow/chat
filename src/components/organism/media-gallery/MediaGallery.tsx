@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import { createPortal } from "react-dom";
 import { ArrowUpRight, Download, Film, Image as ImageIcon, Link2, X } from "lucide-react";
 import { decoSrc, videoPoster } from "@/lib/cdn";
+import { readChatMediaReference } from "@/lib/chatMediaReference";
 import {
   loadGalleryPage, type GalleryItem, type GallerySource, type GalleryTab,
 } from "@/lib/firestore/mediaGallery";
@@ -295,7 +296,7 @@ function Gallery({ source, id, onClose, onGoToMessage }: {
           onClick={(event) => { event.stopPropagation(); setLightbox(null); }}
         >
           <div className="absolute right-4 top-4 flex gap-2">
-            <a href={lightbox.url} download target="_blank" rel="noopener noreferrer" aria-label="Download media" className={ICON_BUTTON} onClick={(event) => event.stopPropagation()}>
+            <a href={lightbox.url} download target={readChatMediaReference(lightbox.url) ? undefined : "_blank"} rel="noopener noreferrer" aria-label="Download media" className={ICON_BUTTON} onClick={(event) => event.stopPropagation()}>
               <Download size={16} />
             </a>
             <button type="button" aria-label="Close preview" className={ICON_BUTTON} onClick={() => setLightbox(null)}>

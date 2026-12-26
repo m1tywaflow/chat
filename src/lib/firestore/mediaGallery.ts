@@ -5,6 +5,7 @@ import {
 import { db } from "@/lib/firebase";
 import { isCustomEmojiUrl } from "@/lib/customEmoji";
 import { splitLinks } from "@/lib/links";
+import { readChatMediaReference } from "@/lib/chatMediaReference";
 
 export type GallerySource = "chats" | "groups" | "channels";
 export type GalleryTab = "Photos" | "Videos" | "Links";
@@ -13,11 +14,12 @@ export type GalleryItem = { messageId: string; url: string; kind: GalleryTab };
 const PAGE_SIZE = 50;
 
 function isVideo(url: string) {
-  return /\.(mp4|webm|mov|avi|mkv)(\?|$)/i.test(url) || url.includes("/video/upload/");
+  return /\.(mp4|webm|mov|avi|mkv)(\?|$)/i.test(url) || url.includes("/video/upload/") ||
+    readChatMediaReference(url)?.kind === "video";
 }
 
 function isHttpUrl(value: unknown): value is string {
-  return typeof value === "string" && /^https?:\/\//i.test(value);
+  return typeof value === "string" && (/^https?:\/\//i.test(value) || Boolean(readChatMediaReference(value)));
 }
 
 export async function loadGalleryPage(

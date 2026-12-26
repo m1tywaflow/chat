@@ -36,7 +36,8 @@ export function isStickerOnlyText(text: string | undefined): boolean {
 export function isVideoUrl(url: string): boolean {
     return (
         /\.(mp4|webm|mov|avi|mkv)(\?|$)/i.test(url) ||
-        url.includes("/video/upload/")
+        url.includes("/video/upload/") ||
+        url.startsWith("/api/chat-media/video/")
     );
 }
 

@@ -25,6 +25,7 @@ import {
 import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
+import { forwardChatMedia } from "@/lib/chatMediaClient";
 import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { extractMentionUsernames } from "@/lib/mentions";
@@ -720,6 +721,7 @@ export async function forwardMessageToChat(
 
   const isSaved = targetChatId === getSavedChatId(myUid);
   if (isSaved) await ensureSavedChat(myUid);
+  original = await forwardChatMedia(original, { kind: "chat", id: targetChatId });
 
   const chatRef = doc(db, "chats", targetChatId);
   const messageRef = doc(collection(chatRef, "messages"));

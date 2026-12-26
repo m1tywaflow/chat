@@ -1930,6 +1930,8 @@ import type { MessageTarget } from "@/lib/message-links";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { prepareChatAttachment } from "@/lib/prepareChatAttachment";
+import { uploadPrivateChatMedia } from "@/lib/chatMediaClient";
+import { readChatMediaReference } from "@/lib/chatMediaReference";
 import ChatStickerLayout from "./ChatStickerLayout";
 import GroupSearchBar from "../group/GroupSearchBar";
 import GroupWallpaper, {
@@ -2170,7 +2172,7 @@ const Lightbox = memo(function Lightbox({
         <a
           href={url}
           download
-          target="_blank"
+          target={readChatMediaReference(url) ? undefined : "_blank"}
           rel="noreferrer"
           aria-label="Download"
           onClick={(e) => e.stopPropagation()}
@@ -3028,10 +3030,10 @@ export default function ChatWindow() {
 
     try {
       let upload = message.upload;
-      if (message.file && !upload) {
+      if (message.file && !readChatMediaReference(upload?.url)) {
         const attachment = await prepareChatAttachment(message.file);
         if (auth.currentUser?.uid !== message.senderId) return;
-        upload = await uploadToCloudinary(attachment);
+        upload = await uploadPrivateChatMedia(attachment, message.chatId, attachment.type.startsWith("video/") ? "video" : "image");
         if (!upload.url) throw new Error("Missing attachment URL");
         await outbox.saveUpload(message, upload);
       }
@@ -3088,8 +3090,8 @@ export default function ChatWindow() {
   }, [chatId, myUid, replyMessage, sendPending]);
 
   const handleVoiceSend = useCallback(
-    async (r: { audioUrl: string; duration: number; waveform: number[] }) => {
-      if (!chatId || !myUid) return;
+    async (r: { audioUrl: string; duration: number; waveform: number[]; chatId?: string }) => {
+      if (!chatId || !myUid || r.chatId !== chatId || auth.currentUser?.uid !== myUid) return;
       const currentReply = replyMessage;
       setReplyMessage(null);
       isNearBottom.current = true;

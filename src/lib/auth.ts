@@ -88,6 +88,7 @@ import {
 } from "firebase/auth";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { syncChatMediaSession } from "./chatMediaClient";
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/i;
 
@@ -141,6 +142,7 @@ export async function loginUser(username: string, password: string) {
 
 export async function logoutUser() {
   await firebaseSignOut(auth);
+  await syncChatMediaSession(null).catch(() => {});
 }
 
 export { auth };

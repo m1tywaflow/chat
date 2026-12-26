@@ -32,6 +32,7 @@ import { FirebaseError } from "firebase/app";
 import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
+import { forwardChatMedia } from "@/lib/chatMediaClient";
 import { createTimelineSnapshotReader, readCachedTimeline } from "./timelineSnapshot";
 import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
 import {
@@ -841,6 +842,7 @@ export async function forwardMessageToChannel(
   myUid: string,
   original: ForwardableContent
 ) {
+  original = await forwardChatMedia(original, { kind: "channel", id: channelId });
   const postRef = doc(collection(db, "channels", channelId, "posts"));
   const channelRef = doc(db, "channels", channelId);
 

@@ -26,6 +26,7 @@ import { auth, db } from "@/lib/firebase";
 import type { Group, GroupMessage } from "@/types/group";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
+import { forwardChatMedia } from "@/lib/chatMediaClient";
 import { extractMentionUsernames } from "@/lib/mentions";
 import { createTimelineSnapshotReader, readCachedTimeline } from "./timelineSnapshot";
 import { indexLoadedTimeline, subscribeToSearchableTimeline } from "./localSearchTimeline";
@@ -404,6 +405,7 @@ export async function forwardMessageToGroup(
   myUid: string,
   original: ForwardableContent
 ): Promise<void> {
+  original = await forwardChatMedia(original, { kind: "group", id: groupId });
   const groupRef = doc(db, "groups", groupId);
   const msgRef = doc(collection(db, "groups", groupId, "messages"));
 

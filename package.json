@@ -22,6 +22,7 @@
   "dependencies": {
     "@livekit/components-react": "^2.9.24",
     "@livekit/components-styles": "^1.2.0",
+    "cloudinary": "2.12.1",
     "firebase": "13.5.1",
     "firebase-admin": "14.7.0",
     "liquid-glass-react": "^1.1.1",

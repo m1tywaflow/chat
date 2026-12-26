@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
+import { onIdTokenChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { syncChatMediaSession } from "@/lib/chatMediaClient";
 import { useAuthStore } from "@/store/auth-store";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
 import { useGroupOutbox } from "@/store/group-outbox-store";
@@ -23,7 +24,13 @@ export default function AuthProvider({
   usePresence(uid);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
+    let active = true;
+    let readyUid: string | undefined;
+    const unsub = onIdTokenChanged(auth, async (user) => {
+      await syncChatMediaSession(user).catch((error) => console.warn("Private media session failed:", error));
+      if (!active || auth.currentUser?.uid !== user?.uid) return;
+      if (readyUid === (user?.uid ?? "")) return;
+      readyUid = user?.uid ?? "";
       setLocalSearchUser(user?.uid ?? null);
       setConversationPreviewUser(user?.uid ?? null);
       void usePersonalOutbox.getState().keepForUser(user?.uid ?? null);
@@ -32,7 +39,10 @@ export default function AuthProvider({
       setFirebaseUser(user);
       setLoading(false);
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [setFirebaseUser, setLoading]);
 
   return <>{children}</>;
