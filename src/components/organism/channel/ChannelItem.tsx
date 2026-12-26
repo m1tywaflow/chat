@@ -244,13 +244,6 @@ import { useChannelStore } from "@/store/channel-store";
 import { useChatStore } from "@/store/chat-store";
 import { openConversation } from "@/lib/mergeConversations";
 
-const ACTIVE_ROW_BG =
-  "linear-gradient(135deg, #3f247f 0%, #0a0b16 55%, #070912 100%)";
-
-const ACTIVE_ROW_HOVER_BG =
-  "linear-gradient(135deg, #4a2a94 0%, #0c0d1a 55%, #070912 100%)";
-
-const ACTIVE_DOT_BORDER = "#0a0b16";
 const ACTIVE_BAR = "#a996ff";
 
 const DRAFT_COLOR = "#f87171";
@@ -334,30 +327,23 @@ function ChannelItem({
         : s.customTheme.sideBarBg
   );
 
-  const accent = "#A78BFA";
+  const isLight = mode === "light";
+  const darkActive = active && !isLight;
+  const accent = isLight ? "#6d28d9" : "#A78BFA";
   const lastPostTime = (channel as any).lastPostTime;
-  const hoverBg = mode === "light" ? "#efeafd" : "rgba(255,255,255,0.04)";
+  const hoverBg = isLight ? "#efeafd" : "rgba(255,255,255,0.04)";
 
-  const nameColor = mode === "light" && !active ? "#1f2937" : "#F3F1FA";
-  const lastMsgColor = active
-    ? "#D7D1EF"
-    : mode === "light"
-      ? "#64748b"
-      : "#8B85A0";
-  const timeColor = active
-    ? "#D7D1EF"
-    : mode === "light"
-      ? "#64748b"
-      : "#7C7690";
-  const pinColor = active ? "#ffffff" : accent;
-  const draftColor = active ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
+  const nameColor = isLight ? "#1f2937" : "#F3F1FA";
+  const lastMsgColor = isLight ? "#475569" : darkActive ? "#D7D1EF" : "#8B85A0";
+  const timeColor = isLight ? "#475569" : darkActive ? "#D7D1EF" : "#7C7690";
+  const pinColor = darkActive ? "#ffffff" : accent;
+  const draftColor = isLight ? "#b91c1c" : darkActive ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
 
-  const avatarFallbackBg = active
-    ? "rgba(255,255,255,0.18)"
-    : mode === "light"
-      ? "#ddd6fe"
-      : "#1e2a3a";
-  const avatarFallbackColor = active ? "#ffffff" : accent;
+  const avatarFallbackBg = isLight ? "#ddd6fe" : darkActive ? "rgba(255,255,255,0.18)" : "#1e2a3a";
+  const avatarFallbackColor = darkActive ? "#ffffff" : accent;
+  const dotBorderColor = active
+    ? (isLight ? "var(--conversation-selected-bg)" : "#0a0b16")
+    : sideBarBg;
 
   const myUid = auth.currentUser?.uid;
   const unreadCount = myUid ? channel.unreadCounts?.[myUid] || 0 : 0;
@@ -373,8 +359,8 @@ function ChannelItem({
   const showDraft = isOwner && draftText.length > 0;
 
   const rowStyle = {
-    "--row-bg": active ? ACTIVE_ROW_BG : "transparent",
-    "--row-hover-bg": active ? ACTIVE_ROW_HOVER_BG : hoverBg,
+    "--row-bg": active ? "var(--conversation-selected-bg)" : "transparent",
+    "--row-hover-bg": active ? "var(--conversation-selected-hover-bg)" : hoverBg,
     width: "calc(100% - 9px)",
   } as CSSProperties;
 
@@ -389,7 +375,7 @@ function ChannelItem({
       {active && (
         <span
           className="absolute left-0 top-0 h-full w-[2px]"
-          style={{ background: ACTIVE_BAR }}
+          style={{ background: isLight ? accent : ACTIVE_BAR }}
         />
       )}
 
@@ -417,7 +403,7 @@ function ChannelItem({
           className="absolute bottom-0 right-0 w-[10px] h-[10px] rounded-full flex items-center justify-center border-[2px]"
           style={{
             background: mode === "light" ? "#d1d5db" : "#3f3f46",
-            borderColor: active ? ACTIVE_DOT_BORDER : sideBarBg,
+            borderColor: dotBorderColor,
           }}
         >
           <Megaphone size={6} className="text-[#A78BFA]" />
@@ -469,7 +455,7 @@ function ChannelItem({
               aria-label={`${unreadCount} unread`}
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"
               style={{
-                background: active ? "rgba(255,255,255,0.25)" : "#7c3aed",
+                background: darkActive ? "rgba(255,255,255,0.25)" : "#7c3aed",
               }}
             >
               {unreadCount > 99 ? "99+" : unreadCount}

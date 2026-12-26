@@ -108,7 +108,7 @@ function ReplyBar({
             className={`mx-4 mt-3 flex items-center gap-3 pl-3 pr-2 py-2 rounded-2xl border transition-all duration-200 ease-out ${shown ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
                 }`}
             style={{
-                background: "rgba(18,17,31,0.72)",
+                background: "var(--composer-field-bg)",
                 borderColor: "rgba(124,92,255,0.16)",
             }}
         >
@@ -123,10 +123,10 @@ function ReplyBar({
             )}
 
             <div className="flex-1 min-w-0">
-                <div className="text-[12px] font-semibold leading-tight text-[#a996ff] mb-0.5 truncate">
+                <div className="text-[12px] font-semibold leading-tight text-[#a996ff] light:text-violet-700 mb-0.5 truncate">
                     {title}
                 </div>
-                <div className="flex items-center gap-1.5 text-[13px] leading-tight text-zinc-400">
+                <div className="flex items-center gap-1.5 text-[13px] leading-tight text-zinc-400 light:text-slate-600">
                     <ReplyIcon icon={preview.icon} />
                     <span className="truncate">{preview.label}</span>
                 </div>
@@ -135,7 +135,7 @@ function ReplyBar({
             <button
                 onClick={onCancel}
                 aria-label="Cancel reply"
-                className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.08] light:hover:text-violet-700 light:hover:bg-violet-50 transition-colors cursor-pointer"
             >
                 <X size={14} />
             </button>
@@ -534,7 +534,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                         <button
                             onClick={removeImagePreview}
                             aria-label="Remove attachment"
-                            className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0F1620] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors"
+                            className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0F1620] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors light:bg-white light:border-violet-200 light:hover:text-violet-700"
                         >
                             <X size={11} />
                         </button>
@@ -555,7 +555,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                         <div
                             className="composer-tint absolute inset-0 z-0 rounded-[27px] pointer-events-none"
                             style={{
-                                background: "rgba(18,17,31,0.72)",
+                                background: "var(--composer-field-bg)",
                                 border: composerFocused
                                     ? "1px solid rgba(124,92,255,0.45)"
                                     : "1px solid rgba(124,92,255,0.16)",
@@ -590,7 +590,7 @@ const GroupComposer = memo(forwardRef<GroupComposerHandle, GroupComposerProps>(
                                 placeholder="Message…"
                                 aria-label="Message"
                                 {...mentions.inputProps}
-                                className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
+                                className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-[color:var(--composer-text)] placeholder:text-[color:var(--composer-placeholder)]"
                                 style={{ caretColor: "#7c5cff", maxHeight: MAX_HEIGHT }}
                             />
                             <button

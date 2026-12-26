@@ -704,12 +704,12 @@ export default function PostCommentsView({
 
       {/* composer */}
       {isSub ? (
-        <div className="flex-none border-t border-white/[0.06] bg-[#0d0b14] px-3 py-3">
+        <div className="flex-none border-t border-white/[0.06] bg-[#0d0b14] light:border-slate-200 light:bg-[var(--color-bg)] px-3 py-3">
           {replyingTo && (
-            <div className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-              <CornerUpLeft size={13} className="text-[#A78BFA] shrink-0" />
+            <div className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.06] light:bg-[var(--composer-field-bg)] light:border-violet-200">
+              <CornerUpLeft size={13} className="text-[#A78BFA] light:text-violet-700 shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="text-[12px] font-medium text-[#A78BFA] truncate">
+                <div className="text-[12px] font-medium text-[#A78BFA] light:text-violet-700 truncate">
                   {replyingTo.authorUsername}
                 </div>
                 <div className="text-[12px] text-zinc-500 truncate">
@@ -718,7 +718,7 @@ export default function PostCommentsView({
               </div>
               <button
                 onClick={() => setReplyingTo(null)}
-                className="shrink-0 text-zinc-500 hover:text-white cursor-pointer p-1"
+                className="shrink-0 text-zinc-500 hover:text-white light:hover:text-violet-700 cursor-pointer p-1"
               >
                 <X size={13} />
               </button>
@@ -737,7 +737,7 @@ export default function PostCommentsView({
                   setImageFile(null);
                   setImagePreview(null);
                 }}
-                className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0d0b14] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors cursor-pointer"
+                className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0d0b14] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors cursor-pointer light:bg-white light:border-violet-200 light:hover:text-violet-700"
               >
                 <X size={11} />
               </button>
@@ -753,11 +753,11 @@ export default function PostCommentsView({
               onChange={handleFileChange}
             />
 
-            <div className="flex-1 h-[46px] flex items-center gap-2 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] focus-within:border-[#A78BFA]/30 transition-all">
+            <div className="flex-1 h-[46px] flex items-center gap-2 px-3 rounded-full bg-white/[0.05] border border-white/[0.08] focus-within:border-[#A78BFA]/30 light:bg-[var(--composer-field-bg)] light:border-violet-200 light:focus-within:border-violet-400 transition-all">
               <button
                 onClick={() => fileRef.current?.click()}
                 title="Attach photo"
-                className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] light:hover:text-violet-700 hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
               >
                 <Paperclip size={16} />
               </button>
@@ -776,7 +776,7 @@ export default function PostCommentsView({
                     ? `Reply to ${replyingTo.authorUsername}…`
                     : "Write a comment…"
                 }
-                className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-zinc-600"
+                className="flex-1 min-w-0 bg-transparent outline-none text-sm text-[color:var(--composer-text)] placeholder:text-[color:var(--composer-placeholder)]"
               />
 
               <div className="relative shrink-0">
@@ -785,7 +785,7 @@ export default function PostCommentsView({
                   title="Emoji & stickers"
                   aria-label="Emoji and stickers"
                   aria-expanded={emojiPanelOpen}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-[#A78BFA] light:hover:text-violet-700 hover:bg-[#A78BFA]/10 transition-all cursor-pointer"
                 >
                   <Smile size={16} />
                 </button>
@@ -816,7 +816,7 @@ export default function PostCommentsView({
           </div>
         </div>
       ) : (
-        <div className="flex-none border-t border-white/[0.06] bg-[#0d0b14] px-4 py-3.5 flex items-center gap-2 text-zinc-500 text-[12px]">
+        <div className="flex-none border-t border-white/[0.06] bg-[#0d0b14] light:border-slate-200 light:bg-[var(--color-bg)] px-4 py-3.5 flex items-center gap-2 text-zinc-500 text-[12px]">
           <Lock size={13} />
           Subscribe to the channel to leave comments.
         </div>

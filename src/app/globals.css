@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant light (&:where(:root[data-theme="light"] *));
+
 [data-timeline-offscreen]:not([data-timeline-active], :focus-within) {
   height: var(--timeline-row-height);
 }
@@ -32,6 +34,19 @@ body {
   --color-msg-bg: #111827;
   --color-chat-bg: #0b0f14;
   --color-sidebar-bg: #0c0916;
+  --composer-field-bg: rgba(18, 17, 31, 0.72);
+  --composer-text: #fff;
+  --composer-placeholder: var(--color-zinc-600);
+  --conversation-selected-bg: linear-gradient(135deg, #3f247f 0%, #0a0b16 55%, #070912 100%);
+  --conversation-selected-hover-bg: linear-gradient(135deg, #4a2a94 0%, #0c0d1a 55%, #070912 100%);
+}
+
+:root[data-theme="light"] {
+  --composer-field-bg: var(--color-msg-bg);
+  --composer-text: var(--color-text);
+  --composer-placeholder: #64748b;
+  --conversation-selected-bg: #e9e1fc;
+  --conversation-selected-hover-bg: #e1d5fb;
 }
 .scrollbar-purple {
   scrollbar-width: thin;

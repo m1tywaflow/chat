@@ -271,7 +271,7 @@ export default function ChannelComposer({
     return (
         <div
             ref={rootRef}
-            className="relative z-10 flex-none border-t border-white/[0.06] bg-[#0d0b17]/95"
+            className="relative z-10 flex-none border-t border-white/[0.06] bg-[#0d0b17]/95 light:border-slate-200 light:bg-[var(--color-bg)]"
         >
             {dropHost &&
                 dragging &&
@@ -308,7 +308,7 @@ export default function ChannelComposer({
                     <button
                         onClick={clearFile}
                         aria-label="Remove attachment"
-                        className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0F1620] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors"
+                        className="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center rounded-full bg-[#0F1620] border border-white/[0.12] text-zinc-500 hover:text-white transition-colors light:bg-white light:border-violet-200 light:hover:text-violet-700"
                     >
                         <X size={11} />
                     </button>
@@ -332,7 +332,7 @@ export default function ChannelComposer({
                     <div
                         className="composer-tint absolute inset-0 z-0 rounded-[27px] pointer-events-none"
                         style={{
-                            background: "rgba(18,17,31,0.72)",
+                            background: "var(--composer-field-bg)",
                             border: focused
                                 ? "1px solid rgba(124,92,255,0.45)"
                                 : "1px solid rgba(124,92,255,0.16)",
@@ -374,7 +374,7 @@ export default function ChannelComposer({
                             onBlur={() => setFocused(false)}
                             placeholder="Write a post…"
                             aria-label="Write a post"
-                            className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-white placeholder:text-zinc-600"
+                            className="chat-scroll flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-7 text-[color:var(--composer-text)] placeholder:text-[color:var(--composer-placeholder)]"
                             style={{ caretColor: "#7c5cff", maxHeight: MAX_HEIGHT }}
                         />
 

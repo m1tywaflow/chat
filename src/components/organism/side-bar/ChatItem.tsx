@@ -29,13 +29,6 @@ interface Props {
   pinned?: boolean;
 }
 
-const ACTIVE_ROW_BG =
-  "linear-gradient(135deg, #3f247f 0%, #0a0b16 55%, #070912 100%)";
-
-const ACTIVE_ROW_HOVER_BG =
-  "linear-gradient(135deg, #4a2a94 0%, #0c0d1a 55%, #070912 100%)";
-
-const ACTIVE_DOT_BORDER = "#0a0b16";
 const ACTIVE_BAR = "#a996ff";
 
 const SAVED_AVATAR_BG = "linear-gradient(135deg, #7c5cff 0%, #5b3df0 100%)";
@@ -167,33 +160,26 @@ function ChatItem({ chat, pinned }: Props) {
       ? GIFTS[chat.participant.featuredGift]
       : null;
 
-  const accent = "#A78BFA";
-  const hoverBg = mode === "light" ? "#efeafd" : "rgba(255,255,255,0.04)";
+  const isLight = mode === "light";
+  const darkActive = isActive && !isLight;
+  const accent = isLight ? "#6d28d9" : "#A78BFA";
+  const hoverBg = isLight ? "#efeafd" : "rgba(255,255,255,0.04)";
 
-  const nameColor = mode === "light" && !isActive ? "#1f2937" : "#F3F1FA";
-  const lastMsgColor = isActive
-    ? "#D7D1EF"
-    : mode === "light"
-      ? "#64748b"
-      : "#8B85A0";
-  const timeColor = isActive
-    ? "#D7D1EF"
-    : mode === "light"
-      ? "#64748b"
-      : "#7C7690";
-  const pinColor = isActive ? "#ffffff" : accent;
-  const draftColor = isActive ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
+  const nameColor = isLight ? "#1f2937" : "#F3F1FA";
+  const lastMsgColor = isLight ? "#475569" : darkActive ? "#D7D1EF" : "#8B85A0";
+  const timeColor = isLight ? "#475569" : darkActive ? "#D7D1EF" : "#7C7690";
+  const pinColor = darkActive ? "#ffffff" : accent;
+  const draftColor = isLight ? "#b91c1c" : darkActive ? DRAFT_COLOR_ACTIVE : DRAFT_COLOR;
 
-  const avatarFallbackBg = isActive
-    ? "rgba(255,255,255,0.18)"
-    : mode === "light"
-      ? "#ddd6fe"
-      : "#1e2a3a";
-  const avatarFallbackColor = isActive ? "#ffffff" : accent;
+  const avatarFallbackBg = isLight ? "#ddd6fe" : darkActive ? "rgba(255,255,255,0.18)" : "#1e2a3a";
+  const avatarFallbackColor = darkActive ? "#ffffff" : accent;
+  const dotBorderColor = isActive
+    ? (isLight ? "var(--conversation-selected-bg)" : "#0a0b16")
+    : sideBarBg;
 
   const rowStyle = {
-    "--row-bg": isActive ? ACTIVE_ROW_BG : "transparent",
-    "--row-hover-bg": isActive ? ACTIVE_ROW_HOVER_BG : hoverBg,
+    "--row-bg": isActive ? "var(--conversation-selected-bg)" : "transparent",
+    "--row-hover-bg": isActive ? "var(--conversation-selected-hover-bg)" : hoverBg,
     width: "calc(100% - 9px)",
   } as CSSProperties;
 
@@ -225,7 +211,7 @@ function ChatItem({ chat, pinned }: Props) {
       {isActive && (
         <span
           className="absolute left-0 top-0 h-full w-[2px]"
-          style={{ background: ACTIVE_BAR }}
+          style={{ background: isLight ? accent : ACTIVE_BAR }}
         />
       )}
 
@@ -234,7 +220,7 @@ function ChatItem({ chat, pinned }: Props) {
           <div
             className="w-11 h-11 rounded-full flex items-center justify-center text-white"
             style={{
-              background: isActive ? "rgba(255,255,255,0.18)" : SAVED_AVATAR_BG,
+              background: darkActive ? "rgba(255,255,255,0.18)" : SAVED_AVATAR_BG,
             }}
           >
             <Bookmark size={20} strokeWidth={2.2} />
@@ -267,7 +253,7 @@ function ChatItem({ chat, pinned }: Props) {
                 : mode === "light"
                   ? "#d1d5db"
                   : "#3f3f46",
-              borderColor: isActive ? ACTIVE_DOT_BORDER : sideBarBg,
+              borderColor: dotBorderColor,
             }}
           />
         )}
@@ -295,7 +281,7 @@ function ChatItem({ chat, pinned }: Props) {
                 decoding="async"
                 className="shrink-0 w-4 h-4 object-contain"
                 style={{
-                  filter: isActive
+                  filter: darkActive
                     ? "drop-shadow(0 0 3px rgba(255,255,255,0.6))"
                     : `drop-shadow(0 0 3px ${RARITY_COLORS[gift.rarity]}90)`,
                 }}
@@ -318,7 +304,7 @@ function ChatItem({ chat, pinned }: Props) {
             style={{ color: lastMsgColor }}
           >
             {typing ? (
-              <TypingLabel text="typing" color={isActive ? "#ffffff" : accent} />
+              <TypingLabel text="typing" color={darkActive ? "#ffffff" : accent} />
             ) : showDraft ? (
               <>
                 <span className="mr-1" style={{ color: draftColor }}>
@@ -338,7 +324,7 @@ function ChatItem({ chat, pinned }: Props) {
               aria-label={`${chat.unreadCount} unread`}
               className="shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full text-[10px] font-bold text-white"
               style={{
-                background: isActive ? "rgba(255,255,255,0.25)" : "#7c3aed",
+                background: darkActive ? "rgba(255,255,255,0.25)" : "#7c3aed",
               }}
             >
               {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
