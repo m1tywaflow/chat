@@ -4,102 +4,83 @@
 
 # Nexo
 
-A real-time messaging app featuring individual and group chats, channels, voice and video calls, as well as a native application for Windows.
+Real-time messaging for the web and Windows. Chat one-to-one, plan together in groups, publish to channels, and start voice or video calls from a conversation.
 
 [![GitHub stars](https://img.shields.io/github/stars/m1tywaflow/chat?style=flat&logo=github)](https://github.com/m1tywaflow/chat/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/m1tywaflow/chat?style=flat&logo=github)](https://github.com/m1tywaflow/chat/network/members)
-[![GitHub license](https://img.shields.io/github/license/m1tywaflow/chat?style=flat)](https://github.com/m1tywaflow/chat/blob/main/LICENSE)
 
-[Live Demo](https://chat-vert-nu-34.vercel.app/)
+[Open Nexo on the web](https://chat-vert-nu-34.vercel.app/) · [Download for Windows](https://github.com/m1tywaflow/chat/releases/latest)
 
 </div>
 
 ---
 
-## Overview
-
-Nexo is a full-stack communication platform: private and group chats, public channels, voice and video calls, profile customization and a Windows desktop app. Conversations and user state sync in real time, and optimistic updates keep the interface fast and responsive.
+## Nexo in action
 
 <div align="center">
 
-<img src="public/screenshots/interface.png" width="800" alt="Nexo chat interface" />
+<img src="public/screenshots/nexo-group-chat.webp" width="1040" alt="Weekend Trails group chat in Nexo with an attached campsite photo and emoji reactions in dark mode" />
+
+<sub>Group chat with an attached photo, reactions, and read receipts.</sub>
 
 <br /><br />
 
-<img src="public/screenshots/customise.png" width="800" alt="Nexo profile customization" />
+<img src="public/screenshots/nexo-light-channel.webp" width="1040" alt="The Field Notes channel in light mode with a pinned post, a sunrise photo, and the post composer" />
+
+<sub>A channel in light mode with a pinned post, a comment count, and the post composer.</sub>
+
+<br /><br />
+
+<img src="public/screenshots/nexo-profile.webp" width="1040" alt="A fictional Nexo profile alongside its customization panel showing banner, avatar, and card styling options" />
+
+<sub>Profiles with custom banners, avatar decorations, and card colors.</sub>
 
 </div>
 
 ## Features
 
-### Messaging
+- **Messaging** — Direct and group chats with real-time sync, replies, forwarding, pins, read receipts, voice messages, photos, and video. Share a link to a specific message or save it for later.
+- **Search and organization** — Search message history on the web and Windows, browse a conversation’s media gallery, archive chats, and set reminders or notification preferences per conversation.
+- **Channels** — Publish text and media posts, pin updates, manage subscribers, and follow discussions in post comments. Posts show reactions and view counts.
+- **Voice and video** — Start LiveKit calls from a conversation.
+- **Stickers and profiles** — Use shared cloud sticker packs or personalize your profile with an avatar, banner, decorations, and collectible gifts. Choose a dark, light, or custom theme.
+- **Windows desktop** — Install the Electron app with desktop notifications, GitHub Release updates, and local video preparation before upload.
 
-- Private and group conversations with real-time sync
-- Editing, deleting and forwarding messages
-- Replies and pinned messages
-- Emoji reactions
-- Read receipts and unread indicators
-- Voice messages
-- Image and media sharing
+## Recent improvements
 
-### Channels
-
-- Public channels with posts and discussions
-- Subscriber management
-- Reactions and view counters
-- Pinned posts
-- Forwarding and media sharing
-
-### Voice and Video
-
-- Voice and video calls powered by LiveKit
-- In-call controls
-- Calls started directly from a conversation
-
-### Profiles and Themes
-
-- Custom avatars, banners, decorations and colors
-- Collectible gifts
-- Dark, light and custom themes
-
-### Desktop Client
-
-- Native Windows app built with Electron
-- Desktop notifications
-- Automatic updates via GitHub Releases
-- NSIS installer
-- Secure IPC communication
+- The light theme now covers message, post, and comment composers and the conversation list’s selected and hover states.
+- The redesigned settings screen brings profile options, theme previews, and the Windows download link into one place.
+- The local message index restores after restart. Chat history loads incrementally, and new channel posts appear while publication continues in the background.
+- Photos are prepared before upload. The browser prepares videos in the background, and the Windows app can use its Rust helper for video preparation.
+- New private chat attachments use authenticated media access.
 
 ## Tech Stack
 
-| Category         | Technology                |
-| ---------------- | ------------------------- |
-| Framework        | Next.js (App Router)      |
-| Language         | TypeScript                |
-| Styling          | Tailwind CSS v4           |
-| State management | Zustand                   |
-| Database         | Cloud Firestore           |
-| Authentication   | Firebase Auth             |
-| Voice and video  | LiveKit                   |
-| Media            | Cloudinary                |
-| Desktop          | Electron                  |
-| Packaging        | electron-builder, NSIS    |
-| Deployment       | Vercel                    |
+| Category         | Technology                    |
+| ---------------- | ----------------------------- |
+| Framework        | Next.js (App Router)          |
+| Language         | TypeScript                    |
+| Styling          | Tailwind CSS v4               |
+| State management | Zustand                       |
+| Database         | Cloud Firestore               |
+| Authentication   | Firebase Auth                 |
+| Voice and video  | LiveKit                       |
+| Media            | Cloudinary, Rust, WebAssembly  |
+| Desktop          | Electron                      |
+| Packaging        | electron-builder, NSIS        |
+| Deployment       | Vercel                        |
 
 ## Architecture
 
-- **Firebase** handles authentication and real-time sync of conversations and user state through Firestore.
-- **LiveKit** powers voice and video calls.
-- **Cloudinary** stores, processes and delivers media.
-- **Electron** wraps the web client into a Windows desktop app.
+Firebase Auth signs users in, and Cloud Firestore syncs conversations and profiles. LiveKit handles calls. Cloudinary stores and delivers media. The Windows app runs the web client in Electron, with a Rust helper for local video preparation.
 
 ```mermaid
 flowchart TD
-    Client["Nexo client (Next.js, TypeScript)"]
+    Desktop["Nexo for Windows (Electron)"] --> Client["Nexo web client (Next.js)"]
     Client --> Firebase["Firebase (Auth, Firestore)"]
     Client --> LiveKit["LiveKit (voice, video)"]
     Client --> Cloudinary["Cloudinary (media)"]
-    Client --> Electron["Electron (Windows app)"]
+    Desktop --> Video["Local video preparation (Rust)"]
 ```
 
 ## Project Structure
@@ -110,14 +91,18 @@ src/
 ├── components/
 ├── hooks/
 ├── lib/
-├── stores/
+├── store/
 └── types/
 
 electron/
 └── main.js
 
 public/
-└── logo.png
+├── screenshots/
+└── wasm/
+
+rust/
+└── chat-video/
 ```
 
 | Path                | Purpose                                      |
@@ -126,9 +111,10 @@ public/
 | `src/components`    | UI components                                |
 | `src/hooks`         | React hooks                                  |
 | `src/lib`           | Firebase, LiveKit and utility logic          |
-| `src/stores`        | Zustand stores                               |
+| `src/store`         | Zustand stores                               |
 | `src/types`         | TypeScript types                             |
 | `electron/main.js`  | Electron main process                        |
+| `rust/chat-video`   | Windows video preparation helper             |
 
 ## Getting Started
 
@@ -144,7 +130,7 @@ public/
 ```bash
 git clone https://github.com/m1tywaflow/chat.git
 cd chat
-npm install
+npm ci
 ```
 
 ### Configuration
@@ -189,4 +175,4 @@ Before submitting, run the [Windows App Certification Kit](https://learn.microso
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the MIT License.
