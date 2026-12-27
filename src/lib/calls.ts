@@ -73,7 +73,7 @@ export async function createCall(params: {
   try {
     await batch.commit();
   } catch (error) {
-    throw await describeContactFailure(error, limit, "startedAt", 30, "Wait 30 seconds before calling this person again.");
+    throw await describeContactFailure(error, limit, "Couldn’t start a call. If you just called this person, wait 30 seconds and try again.");
   }
   return call;
 }

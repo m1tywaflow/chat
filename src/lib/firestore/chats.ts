@@ -160,7 +160,7 @@ async function commitDirectMessage(
     });
   } catch (error) {
     if (!introducing) throw error;
-    throw await describeContactFailure(error, limitRef, "sentAt", 15, "Wait 15 seconds between starting new chats.");
+    throw await describeContactFailure(error, limitRef, "Couldn’t send. If you just started another chat, wait 15 seconds and try again.");
   }
 }
 
