@@ -8,6 +8,8 @@ export const reportReasons = {
 } as const;
 
 export type ReportReason = keyof typeof reportReasons;
+export type ReportAction = "hide" | "dismiss";
+export type ReportOutcome = "hidden" | "dismissed" | "unavailable";
 export type ReportTarget = {
   kind: "chat" | "group" | "channel";
   conversationId: string;
@@ -23,4 +25,5 @@ export type ReportRow = {
   voice: boolean;
   createdAt: string;
   reviewed: boolean;
+  outcome: ReportOutcome | null;
 };

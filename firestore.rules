@@ -721,7 +721,9 @@ service cloud.firestore {
         allow create: if isChatParticipant(chatId)
           && validChatMessage(request.resource.data);
 
-        allow update: if isChatParticipant(chatId) && validMessageUpdate(false);
+        allow update: if isChatParticipant(chatId)
+          && resource.data.get('moderated', false) == false
+          && validMessageUpdate(false);
       }
     }
 
@@ -781,6 +783,7 @@ service cloud.firestore {
         allow get, list: if true;
 
         allow create: if isChannelOwner(channelId)
+          && !exists(/databases/$(database)/documents/channels/$(channelId)/moderatedPosts/$(postId))
           && validChannelPost(request.resource.data);
 
         allow update: if isChannelOwner(channelId)
@@ -793,7 +796,7 @@ service cloud.firestore {
           );
 
         match /comments/{commentId} {
-          allow get, list: if true;
+          allow get, list: if exists(/databases/$(database)/documents/channels/$(channelId)/posts/$(postId));
 
           allow create: if signedIn()
             && isChannelSubscriber(channelId, request.auth.uid)
@@ -824,6 +827,10 @@ service cloud.firestore {
           allow delete: if isChannelOwner(channelId);
         }
       }
+
+      match /moderatedPosts/{postId} {
+        allow read, write: if false;
+      }
     }
 
     match /groups/{groupId} {
@@ -851,6 +858,7 @@ service cloud.firestore {
           && validGroupMessageCreation(groupId, messageId, request.resource.data);
 
         allow update: if isGroupMember(groupId)
+          && resource.data.get('moderated', false) == false
           && validMessageUpdate(true);
 
         allow delete: if isGroupOwner(groupId)
@@ -911,6 +919,10 @@ service cloud.firestore {
     }
 
     match /contentReportLimits/{uid} {
+      allow read, write: if false;
+    }
+
+    match /moderationHiddenContent/{id} {
       allow read, write: if false;
     }
 

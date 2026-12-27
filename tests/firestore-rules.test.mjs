@@ -61,19 +61,25 @@ rulesTest("content reports and usage counters are only accessible through the se
   const admin = getAdminFirestore(adminApp);
   const reportPath = `contentReports/${runId}`;
   const limitPath = `contentReportLimits/${ownerId}`;
+  const archivePath = `moderationHiddenContent/${runId}`;
   try {
     await admin.doc(reportPath).set({ reporterId: ownerId, excerpt: "private fixture" });
     await admin.doc(limitPath).set({ count: 1 });
+    await admin.doc(archivePath).set({ text: "hidden fixture" });
     await Promise.all([owner, member, outsider, guest].flatMap((actor) => [
       denied(getDocFromServer(doc(actor, reportPath))),
       denied(getDocsFromServer(collection(actor, "contentReports"))),
       denied(setDoc(doc(actor, reportPath), { reviewed: true })),
       denied(getDocFromServer(doc(actor, limitPath))),
       denied(setDoc(doc(actor, limitPath), { count: 0 })),
+      denied(getDocFromServer(doc(actor, archivePath))),
+      denied(getDocsFromServer(collection(actor, "moderationHiddenContent"))),
+      denied(setDoc(doc(actor, archivePath), { text: "overwrite" })),
     ]));
   } finally {
     await admin.doc(reportPath).delete();
     await admin.doc(limitPath).delete();
+    await admin.doc(archivePath).delete();
     await admin.terminate();
     await deleteAdminApp(adminApp);
   }
@@ -347,4 +353,23 @@ rulesTest("channel comments and viewer records stay within their authorized oper
     pollVotes: Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`o${index}`, []])),
   });
   await updateDoc(doc(memberChannel, "posts", poll.id), { "pollVotes.o9": arrayUnion(memberId) });
+
+  const adminApp = initializeAdminApp({ projectId }, `moderated-channel-${runId}`);
+  const admin = getAdminFirestore(adminApp);
+  try {
+    const archived = admin.doc(`channels/${channelId}/moderatedPosts/${ownerPost.id}`);
+    const hide = admin.batch();
+    hide.set(archived, { authorId: ownerId, text: "Post" });
+    hide.delete(admin.doc(ownerPost.path));
+    await hide.commit();
+    await denied(getDocFromServer(doc(ownerChannel, "moderatedPosts", ownerPost.id)));
+    await denied(getDocFromServer(doc(guest, "channels", channelId, "posts", ownerPost.id, "comments", comment.id)));
+    await denied(setDoc(ownerPost, {
+      authorId: ownerId, text: "Post", createdAt: serverTimestamp(),
+      reactions: {}, commentCount: 0, views: 0,
+    }));
+  } finally {
+    await admin.terminate();
+    await deleteAdminApp(adminApp);
+  }
 });

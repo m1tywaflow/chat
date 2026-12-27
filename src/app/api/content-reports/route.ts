@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import {
-  createContentReport, isReportId, isReportModerator, listContentReports, readReportInput, reviewContentReport,
+  createContentReport, isReportId, isReportModerator, listContentReports, readReportInput, resolveContentReport,
 } from "@/lib/contentReportsServer";
 
 export const runtime = "nodejs";
@@ -52,9 +52,10 @@ export async function PATCH(request: Request) {
   if (!uid) return reply({}, 401);
   if (!isReportModerator(uid)) return reply({}, 403);
   const input = await request.json().catch(() => null);
-  if (!isReportId(input?.id)) return reply({}, 400);
+  if (!isReportId(input?.id) || (input.action !== "hide" && input.action !== "dismiss")) return reply({}, 400);
   try {
-    return await reviewContentReport(adminDb, uid, input.id) ? reply({ reviewed: true }) : reply({}, 404);
+    const outcome = await resolveContentReport(adminDb, uid, input.id, input.action);
+    return outcome ? reply({ outcome }) : reply({}, 404);
   } catch {
     return reply({}, 503);
   }

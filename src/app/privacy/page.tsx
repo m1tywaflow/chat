@@ -16,7 +16,7 @@ export default function PrivacyPage() {
           <li><strong>Conversations.</strong> Nexo stores the messages, channel posts, comments, reactions, and attachments you send, together with information such as participants, timestamps, and read status. Nexo uses this information to deliver and sync your conversations.</li>
           <li><strong>Calls.</strong> Nexo keeps call history that can show who called, when, the call status, and its duration. During a call, LiveKit sends the microphone, camera, or screen feed you enable to the other participants.</li>
           <li><strong>Device and connection.</strong> Nexo uses cookies and browser or Windows app storage to maintain sign-in, authorize media requests, remember preferences, and keep local copies of some conversation data, search indexes, and pending sends. Hosting and service providers can process connection and request information such as IP addresses and browser details.</li>
-          <li><strong>Content reports.</strong> When you report content, Nexo saves your account ID, the reason, the reported item’s identifiers, and a short text excerpt when available. Reports are restricted to authorized moderators.</li>
+          <li><strong>Content reports.</strong> When you report content, Nexo saves your account ID, the reason, the reported item’s identifiers, and a short text excerpt when available. Reports are restricted to authorized moderators. When a moderator hides content, Nexo retains a restricted copy for moderation records.</li>
         </ul>
       </section>
       <section>

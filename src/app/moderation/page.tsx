@@ -5,7 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { requestContentReports } from "@/lib/contentReportsClient";
-import { reportReasons, type ReportRow } from "@/lib/contentReports";
+import { reportReasons, type ReportAction, type ReportOutcome, type ReportRow } from "@/lib/contentReports";
+
+const outcomeLabels: Record<ReportOutcome, string> = {
+  hidden: "Content hidden",
+  dismissed: "Report dismissed",
+  unavailable: "Content no longer available",
+};
 
 export default function ModerationPage() {
   const [uid, setUid] = useState<string | null | undefined>();
@@ -32,6 +38,7 @@ function ReportQueue() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [confirmHide, setConfirmHide] = useState<string | null>(null);
   const lifetime = useRef<AbortController | null>(null);
 
   function load(after: string | null, signal: AbortSignal) {
@@ -73,21 +80,24 @@ function ReportQueue() {
     load(cursor, signal);
   }
 
-  async function review(id: string) {
+  async function resolve(id: string, action: ReportAction) {
     setReviewing(id);
     setError("");
     const signal = lifetime.current?.signal;
     try {
-      const response = await requestContentReports({ method: "PATCH", body: JSON.stringify({ id }), signal });
+      const response = await requestContentReports({ method: "PATCH", body: JSON.stringify({ id, action }), signal });
       if (response.status === 401 || response.status === 403) {
         setRows([]);
         setDenied(true);
         return;
       }
       if (!response.ok) throw new Error();
-      setRows((current) => current.map((row) => row.id === id ? { ...row, reviewed: true } : row));
+      const { outcome }: { outcome: ReportOutcome } = await response.json();
+      if (signal?.aborted) return;
+      setRows((current) => current.map((row) => row.id === id ? { ...row, reviewed: true, outcome } : row));
+      setConfirmHide(null);
     } catch {
-      if (!signal?.aborted) setError("Couldn’t mark the report as reviewed. Try again.");
+      if (!signal?.aborted) setError("Couldn’t save the moderation decision. Try again.");
     } finally {
       if (!signal?.aborted) setReviewing(null);
     }
@@ -99,7 +109,7 @@ function ReportQueue() {
     <div className="mt-6 space-y-4">
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       {loaded && rows.length === 0 && <p className="text-sm text-zinc-300">No reports yet.</p>}
-      {rows.map(({ id, target, reason, excerpt, imageOrVideo, voice, createdAt, reviewed }) => (
+      {rows.map(({ id, target, reason, excerpt, imageOrVideo, voice, createdAt, reviewed, outcome }) => (
         <article key={id} className="space-y-3 rounded-xl border border-white/10 bg-white/[0.035] p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-medium">{reportReasons[reason]}</h2>
@@ -112,10 +122,30 @@ function ReportQueue() {
           {(imageOrVideo || voice) && (
             <p className="text-sm text-zinc-300">{imageOrVideo ? "Includes an image or video." : ""}{voice ? " Includes a voice message." : ""}</p>
           )}
-          {reviewed ? <p className="text-sm text-zinc-400">Reviewed</p> : (
-            <button type="button" disabled={reviewing !== null} onClick={() => void review(id)} className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/15 disabled:opacity-50">
-              {reviewing === id ? "Saving…" : "Mark reviewed"}
-            </button>
+          {outcome ? <p role="status" className="text-sm text-zinc-300">{outcomeLabels[outcome]}</p> : (
+            <div className="space-y-2">
+              {reviewed && <p className="text-sm text-zinc-400">Previously marked reviewed</p>}
+              {confirmHide === id && <p className="text-sm text-zinc-300">Hide this {target.kind === "channel" ? "post from the channel" : "message from the conversation"}?</p>}
+              <div className="flex flex-wrap gap-2">
+                {confirmHide === id ? (
+                  <>
+                    <button type="button" disabled={reviewing !== null} onClick={() => setConfirmHide(null)} className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/15 disabled:opacity-50">Cancel</button>
+                    <button type="button" disabled={reviewing !== null} onClick={() => void resolve(id, "hide")} className="rounded-lg bg-rose-900 px-3 py-2 text-sm hover:bg-rose-800 disabled:opacity-50">
+                      {reviewing === id ? "Saving…" : "Confirm hide"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" disabled={reviewing !== null} onClick={() => setConfirmHide(id)} className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/15 disabled:opacity-50">
+                      {target.kind === "channel" ? "Hide post" : "Hide message"}
+                    </button>
+                    <button type="button" disabled={reviewing !== null} onClick={() => void resolve(id, "dismiss")} className="rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/15 disabled:opacity-50">
+                      {reviewing === id ? "Saving…" : "Dismiss report"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           )}
         </article>
       ))}

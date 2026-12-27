@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
-import { reportReasons, type ReportReason, type ReportTarget } from "./contentReports";
+import { reportReasons, type ReportAction, type ReportOutcome, type ReportReason, type ReportTarget } from "./contentReports";
+import { hideReportedContent } from "./moderationContentServer";
 
 const reports = "contentReports";
 const dailyReportLimit = 15;
@@ -10,13 +11,20 @@ function isId(value: unknown): value is string {
   return typeof value === "string" && /^[\w-]{1,200}$/.test(value);
 }
 
-export function readReportInput(input: unknown): { target: ReportTarget; reason: ReportReason } | null {
+function readReportTarget(input: unknown): ReportTarget | null {
   if (!input || typeof input !== "object") return null;
-  const { kind, conversationId, contentId, reason } = input as Record<string, unknown>;
+  const { kind, conversationId, contentId } = input as Record<string, unknown>;
   if ((kind !== "chat" && kind !== "group" && kind !== "channel") ||
-      !isId(conversationId) || !isId(contentId) ||
-      typeof reason !== "string" || !Object.hasOwn(reportReasons, reason)) return null;
-  return { target: { kind, conversationId, contentId }, reason: reason as ReportReason };
+      !isId(conversationId) || !isId(contentId)) return null;
+  return { kind, conversationId, contentId };
+}
+
+export function readReportInput(input: unknown): { target: ReportTarget; reason: ReportReason } | null {
+  const target = readReportTarget(input);
+  if (!target) return null;
+  const reason = (input as Record<string, unknown>).reason;
+  if (typeof reason !== "string" || !Object.hasOwn(reportReasons, reason)) return null;
+  return { target, reason: reason as ReportReason };
 }
 
 export function isReportModerator(uid: string, configured = process.env.NEXO_MODERATOR_UIDS ?? "") {
@@ -80,18 +88,22 @@ export async function listContentReports(db: Firestore, cursor: string | null) {
   }
   const snapshot = await query.get();
   const items = snapshot.docs.slice(0, pageSize).map((doc) => {
-    const { target, reason, excerpt, imageOrVideo, voice, createdAt, reviewed } = doc.data();
-    return { id: doc.id, target, reason, excerpt, imageOrVideo, voice, createdAt: createdAt.toDate().toISOString(), reviewed };
+    const { target, reason, excerpt, imageOrVideo, voice, createdAt, reviewed, outcome } = doc.data();
+    return { id: doc.id, target, reason, excerpt, imageOrVideo, voice, createdAt: createdAt.toDate().toISOString(), reviewed, outcome: outcome ?? null };
   });
   return { items, cursor: snapshot.size > pageSize ? items[pageSize - 1].id : null };
 }
 
-export async function reviewContentReport(db: Firestore, uid: string, id: string) {
+export async function resolveContentReport(db: Firestore, uid: string, id: string, action: ReportAction) {
   const report = db.collection(reports).doc(id);
   return db.runTransaction(async (tx) => {
     const data = (await tx.get(report)).data();
-    if (!data) return false;
-    if (!data.reviewed) tx.update(report, { reviewed: true, reviewedBy: uid, reviewedAt: Timestamp.now() });
-    return true;
+    if (!data) return null;
+    if (data.outcome) return data.outcome as ReportOutcome;
+    const target = readReportTarget(data.target);
+    const outcome: ReportOutcome = action === "dismiss" ? "dismissed" :
+      target ? await hideReportedContent(db, tx, target, data) : "unavailable";
+    tx.update(report, { reviewed: true, outcome, reviewedBy: uid, reviewedAt: Timestamp.now() });
+    return outcome;
   });
 }

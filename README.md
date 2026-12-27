@@ -149,7 +149,7 @@ The app will be available at `http://localhost:3000`.
 
 Set the server-only `NEXO_MODERATOR_UIDS` environment variable to a comma-separated
 list of Firebase Authentication user IDs. Only those accounts can open
-**Settings → Content reports** and mark reports as reviewed. With an empty list,
+**Settings → Content reports**, hide reported content, and dismiss reports. With an empty list,
 the queue is closed to every account. Keep this variable off the public client.
 
 ## Build
