@@ -56,6 +56,29 @@ const denied = (operation) => assert.rejects(operation, { code: "permission-deni
 after(() => Promise.all(apps.map(deleteApp)));
 const rulesTest = (name, body) => test(name, { skip: !endpoint }, body);
 
+rulesTest("content reports and usage counters are only accessible through the server", async () => {
+  const adminApp = initializeAdminApp({ projectId }, `content-reports-${runId}`);
+  const admin = getAdminFirestore(adminApp);
+  const reportPath = `contentReports/${runId}`;
+  const limitPath = `contentReportLimits/${ownerId}`;
+  try {
+    await admin.doc(reportPath).set({ reporterId: ownerId, excerpt: "private fixture" });
+    await admin.doc(limitPath).set({ count: 1 });
+    await Promise.all([owner, member, outsider, guest].flatMap((actor) => [
+      denied(getDocFromServer(doc(actor, reportPath))),
+      denied(getDocsFromServer(collection(actor, "contentReports"))),
+      denied(setDoc(doc(actor, reportPath), { reviewed: true })),
+      denied(getDocFromServer(doc(actor, limitPath))),
+      denied(setDoc(doc(actor, limitPath), { count: 0 })),
+    ]));
+  } finally {
+    await admin.doc(reportPath).delete();
+    await admin.doc(limitPath).delete();
+    await admin.terminate();
+    await deleteAdminApp(adminApp);
+  }
+});
+
 rulesTest("profile links stay public while drafts belong to one user", async () => {
   await setDoc(doc(owner, "users", ownerId), { username: "test_user" });
   assert.equal((await getDocFromServer(doc(guest, "users", ownerId))).exists(), true);

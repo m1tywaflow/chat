@@ -68,6 +68,8 @@ import {
 import { auth, db } from "@/lib/firebase";
 import { channelPreview, getChannelPreviewSummary, rememberChannelPreviewSummary } from "@/lib/conversationPreview";
 import CopyMessageLink from "@/components/atoms/CopyMessageLink";
+import ReportDialog, { ReportButton } from "@/components/organism/reports/ReportDialog";
+import type { ReportTarget } from "@/lib/contentReports";
 import { enqueueChannelPost, observeChannelOutboxFeed, useChannelOutbox } from "@/store/channel-outbox-store";
 import PinnedBanner from "@/components/molecules/pinned-banner/PinnedBanner";
 import SelectionBar from "@/components/molecules/selection-picker/SelectionBar";
@@ -206,6 +208,7 @@ interface PostContextMenuProps {
   onSelect: (postId: string) => void;
   onDelete: (postId: string) => void;
   onRemind?: () => void;
+  onReport?: () => void;
 }
 
 const PostContextMenu = memo(function PostContextMenu({
@@ -222,6 +225,7 @@ const PostContextMenu = memo(function PostContextMenu({
   onSelect,
   onDelete,
   onRemind,
+  onReport,
 }: PostContextMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<MenuPos | null>(null);
@@ -326,6 +330,7 @@ const PostContextMenu = memo(function PostContextMenu({
         target={{ source: { type: "channel", id: channelId }, messageId: post.id }}
         className={MENU_ITEM_CLASS}
       />
+      {onReport && <ReportButton onClick={onReport} className={MENU_ITEM_CLASS} />}
 
       {isOwner && (
         <button onClick={() => onSelect(post.id)} className={MENU_ITEM_CLASS}>
@@ -518,6 +523,7 @@ export default function ChannelWindow({
   } | null>(null);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [forwardData, setForwardData] = useState<ChannelPost | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const [showScrollButton, setShowScrollButton] = useState(false);
 
@@ -583,6 +589,7 @@ export default function ChannelWindow({
     setPickerOpenId(null);
     setReactionPickerOpenId(null);
     setPostMenu(null);
+    setReportTarget(null);
     setPollModalOpen(false);
     setShowScrollButton(false);
     setBulkDeleteIds(null);
@@ -1473,6 +1480,9 @@ export default function ChannelWindow({
         )}
       </div>
 
+      {reportTarget?.conversationId === channelId && (
+        <ReportDialog target={reportTarget} onClose={() => setReportTarget(null)} />
+      )}
       {postMenu && menuPost && (
         <PostContextMenu
           key={`${postMenu.postId}:${postMenu.x}:${postMenu.y}`}
@@ -1488,6 +1498,10 @@ export default function ChannelWindow({
           onForward={menuForward}
           onSelect={menuSelect}
           onDelete={menuDelete}
+          onReport={menuPost.authorId !== myUid ? () => {
+            setReportTarget({ kind: "channel", conversationId: channelId, contentId: menuPost.id });
+            closePostMenu();
+          } : undefined}
           onRemind={remind ? () => {
             remind(menuPost.id);
             closePostMenu();

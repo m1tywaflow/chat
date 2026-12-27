@@ -1926,6 +1926,8 @@ import { SelectableRow, SelectableCallRow } from "./SelectableRow";
 import { getTimelineRow, TimelineRowViewport, useTimelineRowViewport } from "../TimelineRowViewport";
 import { chatPreview } from "@/lib/conversationPreview";
 import CopyMessageLink from "@/components/atoms/CopyMessageLink";
+import ReportDialog, { ReportButton } from "@/components/organism/reports/ReportDialog";
+import type { ReportTarget } from "@/lib/contentReports";
 import type { MessageTarget } from "@/lib/message-links";
 import Composer, { ComposerHandle, SendPayload } from "./Composer";
 import { usePersonalOutbox } from "@/store/personal-outbox-store";
@@ -2224,6 +2226,7 @@ interface MessageContextMenuProps {
   onSelect: (m: any) => void;
   onDelete: (m: any) => void;
   onRemind?: () => void;
+  onReport?: () => void;
 }
 
 function MessageContextMenu({
@@ -2242,6 +2245,7 @@ function MessageContextMenu({
   onSelect,
   onDelete,
   onRemind,
+  onReport,
 }: MessageContextMenuProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<MenuPos | null>(null);
@@ -2313,6 +2317,7 @@ function MessageContextMenu({
           Remind me
         </button>
       )}
+      {onReport && <ReportButton onClick={onReport} className="ctx-item text-zinc-300" />}
       {!isSaved && (
         <button className="ctx-item text-zinc-300" onClick={() => onSave(message)}>
           <Bookmark size={14} className="text-zinc-500" />
@@ -2613,6 +2618,7 @@ export default function ChatWindow() {
   const [firstUnreadId, setFirstUnreadId] = useState<string | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [forwardData, setForwardData] = useState<any | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -2705,6 +2711,7 @@ export default function ChatWindow() {
     setEditingId(null);
     setPickerOpenId(null);
     setMsgMenu(null);
+    setReportTarget(null);
     setConfirm(null);
     setPinnedMessages(EMPTY_PINS);
     setFreshIds(new Set());
@@ -3654,6 +3661,11 @@ export default function ChatWindow() {
           onSave={handleSaveToSaved}
           onSelect={startSelect}
           onDelete={requestDelete}
+          onReport={!isSaved && !msgMenu.isMine && !currentMsgMenu.pending &&
+            !currentMsgMenu.deleted && currentMsgMenu.type !== "call" ? () => {
+              setReportTarget({ kind: "chat", conversationId: chatId, contentId: currentMsgMenu.id });
+              setMsgMenu(null);
+            } : undefined}
           onRemind={remind && !currentMsgMenu.pending && !currentMsgMenu.deleted ? () => {
             remind(currentMsgMenu.id);
             setMsgMenu(null);
@@ -3661,6 +3673,9 @@ export default function ChatWindow() {
         />
       )}
 
+      {reportTarget?.conversationId === chatId && (
+        <ReportDialog target={reportTarget} onClose={() => setReportTarget(null)} />
+      )}
       {lightboxUrl && <Lightbox url={lightboxUrl} onClose={closeLightbox} />}
 
       {profileOpen && profileUserId && (

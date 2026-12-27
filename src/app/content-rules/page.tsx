@@ -22,7 +22,8 @@ export default function ContentRulesPage() {
       </section>
       <section>
         <h2>Reporting a violation</h2>
-        <p>To report a violation, email <LegalContact /> with the username or channel name, an approximate time, and a short explanation. Include a link to the content if you have one. For a private conversation, share only the details needed to identify the issue.</p>
+        <p>Open the menu on a direct message, group message, or channel post, choose <strong>Report</strong>, and select a reason. Moderators can see the reason and a short excerpt of the reported content.</p>
+        <p>For issues you can’t report from a menu, email <LegalContact /> with the username or channel name, an approximate time, and a short explanation. For a private conversation, share only the details needed to identify the issue.</p>
       </section>
       <section>
         <h2>How reports are handled</h2>

@@ -7,7 +7,8 @@ import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Download, FileText, LifeBuoy, Loader2, LogOut, Monitor, Shield, UserRound } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, Flag, LifeBuoy, Loader2, LogOut, Monitor, Shield, UserRound } from "lucide-react";
+import { requestContentReports } from "@/lib/contentReportsClient";
 import ThemePicker from "@/components/molecules/theme-picker/ThemePicker";
 import { DEFAULT_DARK } from "@/store/theme-store";
 import Link from "next/link";
@@ -23,6 +24,7 @@ const railLink = `${railAction} text-white/75 hover:bg-[#2b2041] hover:text-whit
 
 export default function SettingsPage() {
   const [uid, setUid] = useState<string | null>(null);
+  const [moderatorUid, setModeratorUid] = useState<string | null>(null);
   const [username, setUsername] = useState("");
   const [bio, setBio] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -37,6 +39,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       if (!u) {
+        setUid(null);
         router.replace("/login");
         return;
       }
@@ -57,6 +60,17 @@ export default function SettingsPage() {
 
     return () => unsub();
   }, [router]);
+
+  useEffect(() => {
+    if (!uid) return;
+    const controller = new AbortController();
+    void requestContentReports({ signal: controller.signal }, "?access=1").then((response) => {
+      if (!controller.signal.aborted) setModeratorUid(response.ok ? uid : null);
+    }).catch(() => {
+      if (!controller.signal.aborted) setModeratorUid(null);
+    });
+    return () => controller.abort();
+  }, [uid]);
 
   useEffect(() => {
     function syncSection() {
@@ -301,6 +315,12 @@ export default function SettingsPage() {
             <FileText size={18} aria-hidden="true" />
             Content Rules
           </Link>
+          {uid && moderatorUid === uid && (
+            <Link href="/moderation" prefetch={false} className={railLink}>
+              <Flag size={18} aria-hidden="true" />
+              Content reports
+            </Link>
+          )}
           <button
             type="button"
             onClick={logout}

@@ -42,6 +42,8 @@ import { auth, db } from "@/lib/firebase";
 import { useAuthStore } from "@/store/auth-store";
 import { groupPreview } from "@/lib/conversationPreview";
 import CopyMessageLink from "@/components/atoms/CopyMessageLink";
+import ReportDialog, { ReportButton } from "@/components/organism/reports/ReportDialog";
+import type { ReportTarget } from "@/lib/contentReports";
 import { onSnapshot, doc, updateDoc, getDoc } from "firebase/firestore";
 import {
   captureTimelineAnchor, mergeLiveTimeline, prependTimelinePage,
@@ -314,6 +316,7 @@ function GroupWindowInner({ groupId, myUid }: { groupId: string | null; myUid: s
     groupId ? getCachedWallpaper(groupId) : null
   );
   const [forwardData, setForwardData] = useState<any | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -1223,6 +1226,9 @@ function GroupWindowInner({ groupId, myUid }: { groupId: string | null; myUid: s
 
   return (
     <>
+      {reportTarget?.conversationId === gid && (
+        <ReportDialog target={reportTarget} onClose={() => setReportTarget(null)} />
+      )}
       {msgMenu &&
         currentMsgMenu &&
         !currentMsgMenu.deleted &&
@@ -1295,6 +1301,12 @@ function GroupWindowInner({ groupId, myUid }: { groupId: string | null; myUid: s
               <CopyMessageLink key={currentMsgMenu.id}
                 target={{ source: { type: "group", id: gid }, messageId: currentMsgMenu.id }}
                 className="ctx-item text-zinc-300" />
+            )}
+            {!msgMenu.isMine && !currentMsgMenu.pending && (
+              <ReportButton className="ctx-item text-zinc-300" onClick={() => {
+                setReportTarget({ kind: "group", conversationId: gid, contentId: currentMsgMenu.id });
+                setMsgMenu(null);
+              }} />
             )}
             <button
               className="ctx-item text-zinc-300"

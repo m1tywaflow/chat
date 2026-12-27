@@ -906,6 +906,14 @@ service cloud.firestore {
         );
     }
 
+    match /contentReports/{reportId} {
+      allow read, write: if false;
+    }
+
+    match /contentReportLimits/{uid} {
+      allow read, write: if false;
+    }
+
     match /{path=**}/subscribers/{uid} {
       allow get, list: if signedIn()
         && resource.data.uid == request.auth.uid;
