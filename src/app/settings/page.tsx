@@ -7,17 +7,19 @@ import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Download, FileText, Flag, LifeBuoy, Loader2, LogOut, Monitor, Shield, UserRound } from "lucide-react";
+import { ArrowLeft, Ban, Check, Download, FileText, Flag, LifeBuoy, Loader2, LogOut, Monitor, Shield, UserRound } from "lucide-react";
 import { requestContentReports } from "@/lib/contentReportsClient";
 import ThemePicker from "@/components/molecules/theme-picker/ThemePicker";
 import { DEFAULT_DARK } from "@/store/theme-store";
 import Link from "next/link";
+import BlockedUsers from "./BlockedUsers";
 
 const BIO_MAX = 160;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const SETTINGS_SECTIONS = [
   { id: "profile", label: "Profile", Icon: UserRound },
   { id: "appearance", label: "Appearance", Icon: Monitor },
+  { id: "blocked-users", label: "Blocked users", Icon: Ban },
 ] as const;
 const railAction = "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a996ff]";
 const railLink = `${railAction} text-white/75 hover:bg-[#2b2041] hover:text-white`;
@@ -74,7 +76,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     function syncSection() {
-      setSection(window.location.hash === "#appearance" ? "appearance" : "profile");
+      const current = SETTINGS_SECTIONS.find(({ id }) => window.location.hash === `#${id}`);
+      setSection(current?.id ?? "profile");
     }
 
     syncSection();
@@ -295,6 +298,18 @@ export default function SettingsPage() {
               Appearance
             </h2>
             <ThemePicker />
+          </section>
+
+          <section
+            id="blocked-users"
+            aria-labelledby="blocked-users-title"
+            tabIndex={-1}
+            className="mt-6 scroll-mt-5 border-t border-white/[0.08] pt-5 lg:mt-7"
+          >
+            <h2 id="blocked-users-title" className="mb-3 text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
+              Blocked users
+            </h2>
+            {uid && <BlockedUsers key={uid} uid={uid} />}
           </section>
         </div>
 
