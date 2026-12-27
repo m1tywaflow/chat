@@ -97,12 +97,13 @@ export async function listContentReports(db: Firestore, cursor: string | null) {
 export async function resolveContentReport(db: Firestore, uid: string, id: string, action: ReportAction) {
   const report = db.collection(reports).doc(id);
   return db.runTransaction(async (tx) => {
-    const data = (await tx.get(report)).data();
+    const snapshot = await tx.get(report);
+    const data = snapshot.data();
     if (!data) return null;
     if (data.outcome) return data.outcome as ReportOutcome;
     const target = readReportTarget(data.target);
     const outcome: ReportOutcome = action === "dismiss" ? "dismissed" :
-      target ? await hideReportedContent(db, tx, target, data) : "unavailable";
+      target ? await hideReportedContent(db, tx, target, { authorId: data.authorId, createdAt: snapshot.createTime }) : "unavailable";
     tx.update(report, { reviewed: true, outcome, reviewedBy: uid, reviewedAt: Timestamp.now() });
     return outcome;
   });

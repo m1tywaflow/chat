@@ -24,6 +24,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { conversationPinsRef, migrateConversationPins, saveConversationPins } from "../src/lib/firestore/conversationPins.ts";
+import { hideReportedContent } from "../src/lib/moderationContentServer.ts";
 
 const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
 if (endpoint && !/^127\.0\.0\.1:\d+$/.test(endpoint)) {
@@ -81,6 +82,40 @@ rulesTest("content reports and usage counters are only accessible through the se
     await admin.doc(limitPath).delete();
     await admin.doc(archivePath).delete();
     await admin.terminate();
+    await deleteAdminApp(adminApp);
+  }
+});
+
+rulesTest("hiding checks Firestore creation time rather than the content timestamp", async () => {
+  const adminApp = initializeAdminApp({ projectId }, `moderation-timing-${runId}`);
+  const db = getAdminFirestore(adminApp);
+  const conversationId = `moderation-timing-${runId}`;
+  const channel = db.collection("channels").doc(conversationId);
+  const posts = channel.collection("posts");
+  const old = posts.doc("older");
+  const replaced = posts.doc("replaced");
+  const report = db.collection("contentReports").doc(`timing-${runId}`);
+  const data = { authorId: ownerId, createdAt: new Date(Date.now() + 60_000), text: "Content" };
+  try {
+    await channel.set({ ownerId });
+    await old.create(data);
+    await replaced.create(data);
+    await report.create({});
+    const reportTime = (await report.get()).createTime;
+    await replaced.delete();
+    await replaced.create(data);
+    const hide = (contentId) => db.runTransaction((tx) =>
+      hideReportedContent(db, tx, { kind: "channel", conversationId, contentId }, {
+        authorId: ownerId, createdAt: reportTime,
+      }),
+    );
+    assert.equal(await hide(old.id), "hidden");
+    assert.equal(await hide(replaced.id), "unavailable");
+    assert.equal((await replaced.get()).exists, true);
+  } finally {
+    await db.recursiveDelete(channel);
+    await report.delete();
+    await db.terminate();
     await deleteAdminApp(adminApp);
   }
 });

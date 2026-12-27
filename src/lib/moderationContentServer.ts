@@ -4,7 +4,7 @@ import type { ReportTarget } from "./contentReports";
 
 type ReportedSource = {
   authorId?: unknown;
-  createdAt?: { toMillis(): number };
+  createdAt?: FirebaseFirestore.Timestamp;
 };
 
 function withoutPin(kind: ReportTarget["kind"], parent: DocumentData, contentId: string): DocumentData {
@@ -52,9 +52,11 @@ export async function hideReportedContent(
   const item = sourceSnap.data();
   if (archiveSnap.exists) return !item || item.moderated ? "hidden" : "unavailable";
   const author = kind === "channel" ? item?.authorId : item?.senderId;
-  if (!parent || !item || item.deleted || !item.createdAt || author !== report.authorId ||
-      typeof item.createdAt.toMillis !== "function" ||
-      (report.createdAt && item.createdAt.toMillis() > report.createdAt.toMillis())) return "unavailable";
+  if (!parent || !item || item.deleted || !item.createdAt || author !== report.authorId) return "unavailable";
+  // Both timestamps come from Firestore. Content fields and application clocks can differ.
+  if (sourceSnap.createTime && report.createdAt && sourceSnap.createTime.toMillis() > report.createdAt.toMillis()) {
+    return "unavailable";
+  }
 
   const patch = withoutPin(kind, parent, contentId);
   const recent = await tx.get(items.orderBy("createdAt", "desc").limit(20));
