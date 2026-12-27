@@ -7,7 +7,7 @@ import { logoutUser } from "@/lib/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { updateUser } from "@/lib/firestore/users";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Download, LifeBuoy, Loader2, LogOut, Monitor, UserRound } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, LifeBuoy, Loader2, LogOut, Monitor, Shield, UserRound } from "lucide-react";
 import ThemePicker from "@/components/molecules/theme-picker/ThemePicker";
 import { DEFAULT_DARK } from "@/store/theme-store";
 import Link from "next/link";
@@ -292,6 +292,14 @@ export default function SettingsPage() {
           <Link href="/support" className={railLink}>
             <LifeBuoy size={18} aria-hidden="true" />
             Support Centre
+          </Link>
+          <Link href="/privacy" className={railLink}>
+            <Shield size={18} aria-hidden="true" />
+            Privacy Policy
+          </Link>
+          <Link href="/content-rules" className={railLink}>
+            <FileText size={18} aria-hidden="true" />
+            Content Rules
           </Link>
           <button
             type="button"
