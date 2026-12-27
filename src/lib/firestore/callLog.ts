@@ -1,10 +1,8 @@
 import {
-  addDoc,
-  collection,
   doc,
   increment,
   serverTimestamp,
-  updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
@@ -64,12 +62,15 @@ export function callPreviewText(
 
 export async function sendCallLogMessage(
   chatId: string,
+  callId: string,
   params: CallLogParams
 ) {
   const [uid1, uid2] = chatId.split("_");
   const calleeId = uid1 === params.callerId ? uid2 : uid1;
+  const chat = doc(db, "chats", chatId);
+  const batch = writeBatch(db);
 
-  await addDoc(collection(db, "chats", chatId, "messages"), {
+  batch.set(doc(chat, "messages", callId), {
     senderId: params.callerId,
     type: "call",
     callType: params.callType,
@@ -81,7 +82,8 @@ export async function sendCallLogMessage(
     reactions: {},
   });
 
-  const chatUpdate: Record<string, any> = {
+  const chatUpdate: Record<string, unknown> = {
+    lastCallLogId: callId,
     lastMessage: encodeCallPreview({
       status: params.status,
       callType: params.callType,
@@ -95,5 +97,6 @@ export async function sendCallLogMessage(
     chatUpdate[`unreadCount.${calleeId}`] = increment(1);
   }
 
-  await updateDoc(doc(db, "chats", chatId), chatUpdate);
+  batch.update(chat, chatUpdate);
+  await batch.commit();
 }

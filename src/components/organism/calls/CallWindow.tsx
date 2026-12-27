@@ -92,7 +92,7 @@ function ActiveCall({ call, token, myUid }: {
 
         if (outgoing && chatId) {
             const startedAt = connectedAt.current;
-            void sendCallLogMessage(chatId, {
+            void sendCallLogMessage(chatId, id, {
                 callerId: myUid,
                 callType: type,
                 status: startedAt ? "completed" : terminalStatus === "declined" ? "declined" : "cancelled",

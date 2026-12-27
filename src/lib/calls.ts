@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  setDoc,
   updateDoc,
   onSnapshot,
   query,
@@ -9,8 +8,10 @@ import {
   where,
   serverTimestamp,
   Timestamp,
+  writeBatch,
 } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
+import { describeContactFailure } from "@/lib/firestore/contactLimits";
 
 export type CallType = "audio" | "video";
 export type CallStatus =
@@ -65,7 +66,15 @@ export async function createCall(params: {
     updatedAt: serverTimestamp(),
   };
 
-  await setDoc(doc(db, "calls", callId), call);
+  const limit = doc(db, "users", params.callerId, "callLimits", params.calleeId);
+  const batch = writeBatch(db);
+  batch.set(doc(db, "calls", callId), call);
+  batch.set(limit, { callId, startedAt: serverTimestamp() });
+  try {
+    await batch.commit();
+  } catch (error) {
+    throw await describeContactFailure(error, limit, "startedAt", 30, "Wait 30 seconds before calling this person again.");
+  }
   return call;
 }
 

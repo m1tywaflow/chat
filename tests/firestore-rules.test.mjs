@@ -57,6 +57,25 @@ const denied = (operation) => assert.rejects(operation, { code: "permission-deni
 after(() => Promise.all(apps.map(deleteApp)));
 const rulesTest = (name, body) => test(name, { skip: !endpoint }, body);
 
+function startTestCall(db, callerId, calleeId, chatId, id, type = "audio") {
+  const batch = writeBatch(db);
+  batch.set(doc(db, "calls", id), {
+    id, callerId, calleeId, chatId, roomName: "test-room", type, status: "ringing",
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, "users", callerId, "callLimits", calleeId), { callId: id, startedAt: serverTimestamp() });
+  return batch.commit();
+}
+
+function introduce(db, chatId, uid, messageId, patch = {}) {
+  const chat = doc(db, "chats", chatId);
+  const batch = writeBatch(db);
+  batch.set(doc(chat, "messages", messageId), { senderId: uid, text: "First message", createdAt: serverTimestamp() });
+  batch.update(chat, { ...patch, contactMessageId: messageId });
+  batch.set(doc(db, "users", uid, "contactLimits", "firstMessage"), { chatId, messageId, sentAt: serverTimestamp() });
+  return batch.commit();
+}
+
 rulesTest("content reports and usage counters are only accessible through the server", async () => {
   const adminApp = initializeAdminApp({ projectId }, `content-reports-${runId}`);
   const admin = getAdminFirestore(adminApp);
@@ -230,14 +249,11 @@ rulesTest("personal chat members can read and react, while edits stay with the a
   const message = doc(ownerChat, "messages", "message");
   const memberMessage = doc(memberChat, "messages", "message");
   await setDoc(ownerChat, { id: chatId, participantIds: [ownerId, memberId], typing: {} });
-  const batch = writeBatch(owner);
-  batch.set(message, { senderId: ownerId, text: "@test_user", createdAt: serverTimestamp() });
-  batch.update(ownerChat, {
+  await introduce(owner, chatId, ownerId, message.id, {
     lastMessage: "@test_user",
     [`unreadCount.${memberId}`]: increment(1),
     [`unreadMentionCounts.${memberId}`]: increment(1),
   });
-  await batch.commit();
   await denied(getDocFromServer(doc(outsider, "chats", chatId)));
   await denied(updateDoc(memberChat, { participantIds: [memberId, outsiderId] }));
   await denied(updateDoc(memberMessage, { text: "changed", edited: true }));
@@ -250,11 +266,7 @@ rulesTest("personal chat members can read and react, while edits stay with the a
   await updateDoc(message, { text: "edited", edited: true });
 
   const call = doc(owner, "calls", `call-${runId}`);
-  await setDoc(call, {
-    id: call.id, callerId: ownerId, calleeId: memberId, chatId,
-    roomName: "test-room", type: "audio", status: "ringing",
-    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-  });
+  await startTestCall(owner, ownerId, memberId, chatId, call.id);
   const incoming = query(collection(member, "calls"),
     where("calleeId", "==", memberId), where("status", "==", "ringing"));
   assert.equal((await getDocsFromServer(incoming)).size, 1);
@@ -264,6 +276,10 @@ rulesTest("personal chat members can read and react, while edits stay with the a
 });
 
 rulesTest("blocking stops direct delivery and calls while both users keep chat history", async () => {
+  const ownerId = `block-owner-${runId}`;
+  const memberId = `block-member-${runId}`;
+  const owner = client(ownerId);
+  const member = client(memberId);
   const chatId = `block-chat-${runId}`;
   const chat = (db) => doc(db, "chats", chatId);
   const history = (db) => doc(chat(db), "messages", "history");
@@ -271,15 +287,9 @@ rulesTest("blocking stops direct delivery and calls while both users keep chat h
   const send = (db, uid, id) => setDoc(doc(chat(db), "messages", id), {
     senderId: uid, text: "New message", createdAt: serverTimestamp(),
   });
-  const call = (db, from, to, suffix) => {
-    const ref = doc(db, "calls", `block-call-${runId}-${suffix}`);
-    return setDoc(ref, {
-      id: ref.id, callerId: from, calleeId: to, chatId, roomName: "test-room",
-      type: "audio", status: "ringing", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-    });
-  };
-  await setDoc(chat(owner), { id: chatId, participantIds: [ownerId, memberId], unreadCount: { [memberId]: 1 } });
-  await setDoc(history(member), { senderId: memberId, text: "History", createdAt: serverTimestamp() });
+  const call = (db, from, to, suffix) => startTestCall(db, from, to, chatId, `block-call-${runId}-${suffix}`);
+  await setDoc(chat(owner), { id: chatId, participantIds: [ownerId, memberId] });
+  await introduce(member, chatId, memberId, "history", { unreadCount: { [memberId]: 1 } });
   await call(member, memberId, ownerId, "pending");
   await setDoc(block(owner, ownerId, memberId), { blockedAt: serverTimestamp() });
 
@@ -291,7 +301,7 @@ rulesTest("blocking stops direct delivery and calls while both users keep chat h
   await denied(setDoc(block(owner, ownerId, ownerId), { blockedAt: serverTimestamp() }));
 
   for (const [db, uid, peer] of [[owner, ownerId, memberId], [member, memberId, ownerId]]) {
-    assert.equal((await getDocFromServer(history(db))).get("text"), "History");
+    assert.equal((await getDocFromServer(history(db))).get("text"), "First message");
     await denied(send(db, uid, "blocked"));
     await denied(updateDoc(chat(db), { lastMessage: "Blocked preview" }));
     await denied(updateDoc(chat(db), { [`typing.${uid}`]: true }));
@@ -314,7 +324,7 @@ rulesTest("blocking stops direct delivery and calls while both users keep chat h
   await denied(send(member, memberId, "still-blocked"));
   await deleteDoc(block(member, memberId, ownerId));
   await send(member, memberId, "unblocked");
-  await call(member, memberId, ownerId, "unblocked");
+  await call(owner, ownerId, memberId, "unblocked");
   assert.equal((await getDocsFromServer(collection(chat(owner), "messages"))).size, 2);
 
   const savedId = `${ownerId}_${ownerId}`;
@@ -322,6 +332,85 @@ rulesTest("blocking stops direct delivery and calls while both users keep chat h
   await setDoc(doc(owner, "chats", savedId, "messages", "saved"), {
     senderId: ownerId, text: "Saved message", createdAt: serverTimestamp(),
   });
+});
+
+rulesTest("direct introductions are limited by sender while replies, legacy history and saved messages still work", async () => {
+  const sender = `intro-${runId}`;
+  const db = client(sender);
+  const chats = ["intro-first", "intro-second", "intro-legacy"].map((id) => `${id}-${runId}`);
+  const adminApp = initializeAdminApp({ projectId }, `intro-test-${runId}`);
+  const admin = getAdminFirestore(adminApp);
+  const quota = doc(db, "users", sender, "contactLimits", "firstMessage");
+  const message = (actor, chat, id) => doc(actor, "chats", chat, "messages", id);
+  const data = (uid) => ({ senderId: uid, text: "Normal message", createdAt: serverTimestamp() });
+  try {
+    for (const [i, id] of chats.entries()) {
+      await setDoc(doc(db, "chats", id), { id, participantIds: [sender, i === 1 ? outsiderId : memberId] });
+    }
+    await denied(setDoc(doc(db, "chats", "false-preview-" + runId), {
+      id: "false-preview-" + runId, participantIds: [sender, outsiderId], lastMessage: "No message",
+    }));
+    await denied(updateDoc(doc(db, "chats", chats[1]), { lastMessage: "No message" }));
+    await denied(updateDoc(doc(db, "chats", chats[1]), { [`unreadCount.${outsiderId}`]: increment(1) }));
+    await denied(setDoc(message(db, chats[0], "without-limit"), data(sender)));
+    await denied(updateDoc(doc(db, "chats", chats[0]), { contactMessageId: "fake" }));
+    await denied(setDoc(quota, { chatId: chats[0], messageId: "fake", sentAt: serverTimestamp() }));
+    await introduce(db, chats[0], sender, "first");
+    await denied(introduce(db, chats[1], sender, "too-soon"));
+    await denied(deleteDoc(quota));
+    await denied(getDocFromServer(doc(member, quota.path)));
+    await setDoc(message(member, chats[0], "reply"), data(memberId));
+    await setDoc(message(db, chats[0], "follow-up"), data(sender));
+    assert.equal((await getDocFromServer(message(member, chats[0], "follow-up"))).exists(), true);
+    assert.equal((await getDocFromServer(message(db, chats[1], "too-soon"))).exists(), false);
+
+    await admin.doc(`chats/${chats[2]}/messages/older`).set({ senderId: memberId, text: "History", createdAt: new Date() });
+    const established = writeBatch(db);
+    established.set(message(db, chats[2], "legacy-follow-up"), data(sender));
+    established.update(doc(db, "chats", chats[2]), { contactMessageId: "older" });
+    await established.commit();
+    assert.equal((await getDocFromServer(quota)).get("chatId"), chats[0]);
+    await admin.doc(quota.path).update({ sentAt: new Date(Date.now() - 16000) });
+    await introduce(db, chats[1], sender, "after-wait");
+  } finally {
+    await admin.terminate();
+    await deleteAdminApp(adminApp);
+  }
+});
+
+rulesTest("a repeat voice or video call to the same person requires the cooldown even after decline", async () => {
+  const callerId = `call-cooldown-${runId}`;
+  const db = client(callerId);
+  const chatId = `call-cooldown-chat-${runId}`;
+  const first = `first-call-${runId}`;
+  const second = `second-call-${runId}`;
+  const limit = doc(db, "users", callerId, "callLimits", memberId);
+  const adminApp = initializeAdminApp({ projectId }, `call-limit-test-${runId}`);
+  const admin = getAdminFirestore(adminApp);
+  try {
+    await setDoc(doc(db, "chats", chatId), { id: chatId, participantIds: [callerId, memberId] });
+    await denied(setDoc(doc(db, "calls", first), {
+      id: first, callerId, calleeId: memberId, chatId, roomName: "test-room", type: "audio", status: "ringing",
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await startTestCall(db, callerId, memberId, chatId, first);
+    await updateDoc(doc(member, "calls", first), { status: "declined", updatedAt: serverTimestamp() });
+    await denied(startTestCall(db, callerId, memberId, chatId, second, "video"));
+    await denied(deleteDoc(limit));
+    await denied(getDocFromServer(doc(member, limit.path)));
+    const log = { senderId: callerId, text: "", type: "call", callType: "audio", callStatus: "declined", duration: 0, createdAt: serverTimestamp() };
+    await denied(setDoc(doc(db, "chats", chatId, "messages", second), log));
+    const logged = writeBatch(db);
+    logged.set(doc(db, "chats", chatId, "messages", first), log);
+    logged.update(doc(db, "chats", chatId), { lastCallLogId: first, lastMessage: `__call__|declined|audio|${callerId}` });
+    await logged.commit();
+    await denied(updateDoc(doc(db, "chats", chatId), { lastMessage: "No message after a call" }));
+    await admin.doc(limit.path).update({ startedAt: new Date(Date.now() - 31000) });
+    await startTestCall(db, callerId, memberId, chatId, second, "video");
+  } finally {
+    await admin.terminate();
+    await deleteAdminApp(adminApp);
+  }
 });
 
 rulesTest("group membership and mention counters follow separate permissions", async () => {

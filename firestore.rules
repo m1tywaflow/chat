@@ -30,6 +30,98 @@ service cloud.firestore {
         || (participants.size() == 2 && canContact(participants[0], participants[1]));
     }
 
+    function firstMessageLimit(uid) {
+      return /databases/$(database)/documents/users/$(uid)/contactLimits/firstMessage;
+    }
+
+    function callLimit(caller, callee) {
+      return /databases/$(database)/documents/users/$(caller)/callLimits/$(callee);
+    }
+
+    function chatMessagePath(chatId, messageId) {
+      return /databases/$(database)/documents/chats/$(chatId)/messages/$(messageId);
+    }
+
+    function validContactMessage(chatId, participants) {
+      let next = request.resource.data.contactMessageId;
+      let message = chatMessagePath(chatId, next);
+      let limit = firstMessageLimit(request.auth.uid);
+      return resource.data.get('contactMessageId', null) == null
+        && next is string && participants.size() == 2
+        && (exists(message)
+          ? get(message).data.senderId in participants && get(message).data.get('type', '') != 'call'
+          : getAfter(message).data.senderId == request.auth.uid
+            && getAfter(message).data.get('type', '') != 'call'
+            && getAfter(message).data.createdAt == request.time
+            && getAfter(limit).data.chatId == chatId
+            && getAfter(limit).data.messageId == next
+            && getAfter(limit).data.sentAt == request.time);
+    }
+
+    function canCreateChatMessage(chatId, messageId, chat) {
+      let contact = getAfter(chatPath(chatId)).data.get('contactMessageId', null);
+      return chat.participantIds.size() == 1
+        || chat.get('contactMessageId', null) is string
+        || (contact is string && (contact == messageId || exists(chatMessagePath(chatId, contact))));
+    }
+
+    function validFirstMessageLimit() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['chatId', 'messageId', 'sentAt'])
+        && data.chatId is string && data.messageId is string && data.sentAt == request.time
+        && get(chatPath(data.chatId)).data.get('contactMessageId', null) == null
+        && getAfter(chatPath(data.chatId)).data.contactMessageId == data.messageId
+        && !exists(chatMessagePath(data.chatId, data.messageId))
+        && getAfter(chatMessagePath(data.chatId, data.messageId)).data.senderId == request.auth.uid;
+    }
+
+    function validCallLimit(calleeId) {
+      let data = request.resource.data;
+      let call = /databases/$(database)/documents/calls/$(data.callId);
+      return data.keys().hasOnly(['callId', 'startedAt'])
+        && data.callId is string && data.startedAt == request.time
+        && !exists(call)
+        && getAfter(call).data.callerId == request.auth.uid
+        && getAfter(call).data.calleeId == calleeId;
+    }
+
+    function validNewChatPreview(data) {
+      return data.get('lastMessage', '') == ''
+        && data.get('unreadCount', {}).size() == 0
+        && data.get('unreadMentionCounts', {}).size() == 0;
+    }
+
+    function validCallPreview(chatId, changed) {
+      let id = request.resource.data.lastCallLogId;
+      let path = chatMessagePath(chatId, id);
+      let log = getAfter(path).data;
+      return id is string && log.type == 'call' && log.get('deleted', false) == false
+        && (exists(path)
+          ? validUnopenedChatCounts(changed)
+          : log.senderId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/calls/$(id)).data.chatId == chatId)
+        && request.resource.data.lastMessage == '__call__|' + log.callStatus + '|' + log.callType + '|' + log.senderId;
+    }
+
+    function validUnopenedChatCounts(changed) {
+      let data = request.resource.data;
+      return (!changed.hasAny(['unreadCount']) || (ownMapEntryChanged('unreadCount')
+          && data.get('unreadCount', {}).get(request.auth.uid, 0) == 0))
+        && (!changed.hasAny(['unreadMentionCounts']) || (ownMapEntryChanged('unreadMentionCounts')
+          && data.get('unreadMentionCounts', {}).get(request.auth.uid, 0) == 0));
+    }
+
+    function validContactPreview(chatId, participants, changed) {
+      let previous = resource.data.get('lastMessage', '');
+      return (!changed.hasAny(['lastCallLogId']) || validCallPreview(chatId, changed))
+        && (participants.size() == 1
+          || request.resource.data.get('contactMessageId', null) is string
+          || (previous is string && previous != '' && !resource.data.keys().hasAny(['lastCallLogId']))
+          || changed.hasAny(['lastCallLogId'])
+          || ((!changed.hasAny(['lastMessage']) || request.resource.data.get('lastMessage', null) == '')
+            && validUnopenedChatCounts(changed)));
+    }
+
     function isChatParticipant(chatId) {
       return signedIn()
         && exists(chatPath(chatId))
@@ -302,9 +394,11 @@ service cloud.firestore {
         && changed.hasOnly([
           'id', 'participantIds', 'lastMessage', 'lastMessageTime', 'updatedAt',
           'typing', 'deleted', 'unreadCount', 'unreadMentionCounts',
-          'wallpaper', 'pinnedMessages', 'pinnedMessage'
+          'wallpaper', 'pinnedMessages', 'pinnedMessage', 'contactMessageId', 'lastCallLogId'
         ])
         && request.resource.data.get('id', chatId) == chatId
+        && (!changed.hasAny(['contactMessageId']) || validContactMessage(chatId, after))
+        && validContactPreview(chatId, after, changed)
         && ownMapEntryChanged('deleted')
         && (ownMapEntryChanged('typing') || request.resource.data.get('typing', {}) == {})
         && request.resource.data.get('unreadCount', {}).keys().hasOnly(after)
@@ -478,13 +572,22 @@ service cloud.firestore {
     function validCallCreation(callId) {
       let data = request.resource.data;
       let participants = get(chatPath(data.chatId)).data.participantIds;
+      let limit = getAfter(callLimit(data.callerId, data.calleeId)).data;
       return data.id == callId
         && data.calleeId is string
         && data.roomName is string
         && data.createdAt == request.time && data.updatedAt == request.time
         && participants.size() == 2
         && participants.hasAll([data.callerId, data.calleeId])
-        && canContact(data.callerId, data.calleeId);
+        && canContact(data.callerId, data.calleeId)
+        && limit.callId == callId && limit.startedAt == request.time;
+    }
+
+    function hasSourceCall(chatId, callId) {
+      let call = get(/databases/$(database)/documents/calls/$(callId)).data;
+      return call.callerId == request.auth.uid
+        && call.chatId == chatId && call.type == request.resource.data.callType
+        && !request.resource.data.keys().hasAny(['imageUrl', 'voiceUrl', 'forwardedFrom', 'replyTo']);
     }
 
     function validCallTransition() {
@@ -732,6 +835,22 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['blockedAt'])
           && request.resource.data.blockedAt == request.time;
       }
+
+      match /contactLimits/firstMessage {
+        allow get: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn() && request.auth.uid == userId && validFirstMessageLimit();
+        allow update: if signedIn() && request.auth.uid == userId
+          && request.time >= resource.data.sentAt + duration.value(15, 's')
+          && validFirstMessageLimit();
+      }
+
+      match /callLimits/{calleeId} {
+        allow get: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn() && request.auth.uid == userId && validCallLimit(calleeId);
+        allow update: if signedIn() && request.auth.uid == userId
+          && request.time >= resource.data.startedAt + duration.value(30, 's')
+          && validCallLimit(calleeId);
+      }
     }
 
     match /chats/{chatId} {
@@ -743,6 +862,8 @@ service cloud.firestore {
         && request.resource.data.participantIds is list
         && request.resource.data.participantIds.size() in [1, 2]
         && request.resource.data.participantIds.size() == request.resource.data.participantIds.toSet().size()
+        && !request.resource.data.keys().hasAny(['contactMessageId', 'lastCallLogId'])
+        && validNewChatPreview(request.resource.data)
         && request.auth.uid in request.resource.data.participantIds
         && canSendInChat(request.resource.data.participantIds);
 
@@ -754,7 +875,10 @@ service cloud.firestore {
 
         allow create: if isChatParticipant(chatId)
           && canSendInChat(get(chatPath(chatId)).data.participantIds)
-          && validChatMessage(request.resource.data);
+          && validChatMessage(request.resource.data)
+          && (request.resource.data.get('type', '') == 'call'
+            ? hasSourceCall(chatId, messageId)
+            : canCreateChatMessage(chatId, messageId, get(chatPath(chatId)).data));
 
         allow update: if isChatParticipant(chatId)
           && resource.data.get('moderated', false) == false

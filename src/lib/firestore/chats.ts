@@ -15,18 +15,23 @@ import {
   arrayRemove,
   getDoc,
   getDocFromServer,
+  getDocsFromServer,
   limit,
   startAfter,
   runTransaction,
   writeBatch,
   FieldPath,
   deleteField,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore";
 
 import { auth, db } from "@/lib/firebase";
 import type { ForwardableContent } from "@/types/forward";
 import { buildForwardedFrom } from "@/lib/forwarding";
 import { forwardChatMedia } from "@/lib/chatMediaClient";
+import { describeContactFailure } from "./contactLimits";
 import { callPreviewText, encodeCallPreview } from "@/lib/firestore/callLog";
 import { getCustomEmoji } from "@/lib/customEmoji";
 import { extractMentionUsernames } from "@/lib/mentions";
@@ -118,6 +123,60 @@ export async function createOrGetChat(myUid: string, otherUid: string) {
   return chatId;
 }
 
+async function commitDirectMessage(
+  chatRef: DocumentReference,
+  messageRef: DocumentReference,
+  data: { senderId: string } & Record<string, unknown>,
+  chatUpdate: Record<string, unknown>,
+  idempotent = false,
+) {
+  const limitRef = doc(db, "users", data.senderId, "contactLimits", "firstMessage");
+  const isSaved = chatRef.id === getSavedChatId(data.senderId);
+  let introducing = false;
+  try {
+    await runTransaction(db, async (transaction) => {
+      introducing = false;
+      const [chat, existing] = await Promise.all([
+        isSaved ? null : transaction.get(chatRef),
+        idempotent ? transaction.get(messageRef) : null,
+      ]);
+      if (existing?.exists()) {
+        if (existing.data().senderId !== data.senderId) throw new Error("Message ID is already in use");
+        return;
+      }
+
+      const patch = { ...chatUpdate };
+      if (chat && typeof chat.get("contactMessageId") !== "string") {
+        // Older conversations may already contain messages without a contact marker.
+        const previous = await findPreviousContactMessage(chatRef);
+        patch.contactMessageId = previous?.id ?? messageRef.id;
+        if (!previous) {
+          introducing = true;
+          transaction.set(limitRef, { chatId: chatRef.id, messageId: messageRef.id, sentAt: serverTimestamp() });
+        }
+      }
+      transaction.set(messageRef, data);
+      transaction.update(chatRef, patch);
+    });
+  } catch (error) {
+    if (!introducing) throw error;
+    throw await describeContactFailure(error, limitRef, "sentAt", 15, "Wait 15 seconds between starting new chats.");
+  }
+}
+
+async function findPreviousContactMessage(chat: DocumentReference) {
+  const recent = await getDocsFromServer(recentChatMessagesQuery(chat.id, 20));
+  const existing = recent.docs.find((entry) => entry.get("type") !== "call");
+  if (existing || recent.size < 20) return existing;
+
+  // An older conversation can have a long run of call logs after its last message.
+  const messages = collection(chat, "messages");
+  const history = await Promise.all(["text", "imageUrl", "voiceUrl"].map((field) =>
+    getDocsFromServer(query(messages, where(field, ">", ""), limit(1))),
+  ));
+  return history.flatMap((snapshot) => snapshot.docs).find((entry) => entry.get("type") !== "call");
+}
+
 export async function sendMessage(
   chatId: string,
   myUid: string,
@@ -172,22 +231,7 @@ export async function sendMessage(
     }
   }
 
-  if (messageId) {
-    await runTransaction(db, async (transaction) => {
-      const existing = await transaction.get(docRef);
-      if (existing.exists()) {
-        if (existing.data().senderId !== myUid) throw new Error("Message ID is already in use");
-        return;
-      }
-      transaction.set(docRef, messageData);
-      transaction.update(chatRef, chatUpdate);
-    });
-  } else {
-    const batch = writeBatch(db);
-    batch.set(docRef, messageData);
-    batch.update(chatRef, chatUpdate);
-    await batch.commit();
-  }
+  await commitDirectMessage(chatRef, docRef, messageData, chatUpdate, Boolean(messageId));
 
   return docRef.id;
 }
@@ -599,6 +643,17 @@ function buildLastMessageText(last: any): string {
   return last.text || "";
 }
 
+function buildPersonalPreview(last: QueryDocumentSnapshot | undefined, chat: DocumentSnapshot) {
+  const data = last?.data();
+  return {
+    lastMessage: buildLastMessageText(data),
+    ...(data?.createdAt ? { lastMessageTime: data.createdAt } : {}),
+    ...(last && data?.type === "call" ? { lastCallLogId: last.id } : {}),
+    ...(last && data?.type !== "call" && chat.get("participantIds")?.length === 2
+      && typeof chat.get("contactMessageId") !== "string" ? { contactMessageId: last.id } : {}),
+  };
+}
+
 export async function deleteMessage(chatId: string, messageId: string) {
   await updateDoc(
     doc(db, "chats", chatId, "messages", messageId),
@@ -611,19 +666,18 @@ export async function deleteMessage(chatId: string, messageId: string) {
     console.warn("Unpin on delete failed:", err);
   }
 
-  const snap = await getDocs(
-    query(
+  const chat = doc(db, "chats", chatId);
+  const [chatSnapshot, snap] = await Promise.all([
+    getDoc(chat),
+    getDocs(query(
       collection(db, "chats", chatId, "messages"),
       orderBy("createdAt", "desc"),
       limit(20)
-    )
-  );
-  const last = snap.docs.map((d) => d.data()).find((m) => !m.deleted);
+    )),
+  ]);
+  const last = snap.docs.find((message) => !message.get("deleted"));
 
-  await updateDoc(doc(db, "chats", chatId), {
-    lastMessage: buildLastMessageText(last),
-    ...(last?.createdAt ? { lastMessageTime: last.createdAt } : {}),
-  });
+  await updateDoc(chat, buildPersonalPreview(last, chatSnapshot));
 }
 
 export async function deleteMessages(chatId: string, messageIds: string[]) {
@@ -653,13 +707,10 @@ export async function deleteMessages(chatId: string, messageIds: string[]) {
   const pinsChanged = nextPins.length !== currentPins.length;
 
   const last = recentSnap.docs
-    .filter((d) => !idSet.has(d.id))
-    .map((d) => d.data())
-    .find((m) => !m.deleted);
+    .find((message) => !idSet.has(message.id) && !message.get("deleted"));
 
   const chatPatch: Record<string, any> = {
-    lastMessage: buildLastMessageText(last),
-    ...(last?.createdAt ? { lastMessageTime: last.createdAt } : {}),
+    ...buildPersonalPreview(last, chatSnap),
     ...(pinsChanged ? buildPinPatch(nextPins) : {}),
   };
 
@@ -734,8 +785,7 @@ export async function forwardMessageToChat(
 
   const chatRef = doc(db, "chats", targetChatId);
   const messageRef = doc(collection(chatRef, "messages"));
-  const batch = writeBatch(db);
-  batch.set(messageRef, {
+  const messageData = {
     senderId: myUid,
     text: original.text || "",
     imageUrl: original.imageUrl || null,
@@ -748,7 +798,7 @@ export async function forwardMessageToChat(
     createdAt: serverTimestamp(),
     replyTo: null,
     forwardedFrom: buildForwardedFrom(original),
-  });
+  };
 
   const chatUpdate: Record<string, any> = {
     lastMessage:
@@ -764,8 +814,7 @@ export async function forwardMessageToChat(
     chatUpdate[`unreadCount.${otherUid}`] = increment(1);
   }
 
-  batch.update(chatRef, chatUpdate);
-  await batch.commit();
+  await commitDirectMessage(chatRef, messageRef, messageData, chatUpdate);
 }
 
 export async function sendVoiceMessage(
@@ -783,8 +832,7 @@ export async function sendVoiceMessage(
 
   const chatRef = doc(db, "chats", chatId);
   const messageRef = doc(collection(chatRef, "messages"));
-  const batch = writeBatch(db);
-  batch.set(messageRef, {
+  const messageData = {
     senderId,
     text: "",
     voiceUrl,
@@ -801,13 +849,12 @@ export async function sendVoiceMessage(
     createdAt: serverTimestamp(),
     readBy: [],
     reactions: {},
-  });
+  };
 
-  batch.update(chatRef, {
+  await commitDirectMessage(chatRef, messageRef, messageData, {
     lastMessage: "Voice message",
     lastMessageTime: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...(!isSaved && otherUid && otherUid !== senderId ? { [`unreadCount.${otherUid}`]: increment(1) } : {}),
   });
-  await batch.commit();
 }

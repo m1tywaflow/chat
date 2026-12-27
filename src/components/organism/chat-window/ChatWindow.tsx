@@ -1880,6 +1880,7 @@ import {
 import { forwardMessageToChannel } from "@/lib/firestore/channels";
 import { forwardMessageToGroup } from "@/lib/firestore/groups";
 import { setUserBlock, subscribeToUserBlock } from "@/lib/firestore/userBlocks";
+import { ContactRateLimitError } from "@/lib/firestore/contactLimits";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
@@ -3115,8 +3116,10 @@ export default function ChatWindow() {
         message.id,
       );
       await outbox.remove(message);
+      setContactError((current) => current?.chatId === message.chatId ? null : current);
     } catch (error) {
-      console.error("Send failed:", error);
+      if (error instanceof ContactRateLimitError) setContactError({ chatId: message.chatId, message: error.message });
+      else console.error("Send failed:", error);
       outbox.setFailed(message, true);
     }
   }, []);
@@ -3172,7 +3175,8 @@ export default function ChatWindow() {
           r.waveform
         );
       } catch (err) {
-        console.error("Voice send failed:", err);
+        if (err instanceof ContactRateLimitError) setContactError({ chatId, message: err.message });
+        else console.error("Voice send failed:", err);
       }
     },
     [chatId, contactBlocked, myUid, replyMessage]
@@ -3482,8 +3486,11 @@ export default function ChatWindow() {
         useCallStore.setState({ activeCall: call, livekitToken: token, myUid });
         pendingCallId = undefined;
       } catch (err) {
-        console.error("Start call failed:", err);
-        setContactError({ chatId, message: "Couldn’t start a call in this chat." });
+        if (err instanceof ContactRateLimitError) setContactError({ chatId, message: err.message });
+        else {
+          console.error("Start call failed:", err);
+          setContactError({ chatId, message: "Couldn’t start a call in this chat." });
+        }
       } finally {
         if (pendingCallId) void endCall(pendingCallId).catch((err) => console.error("End unstarted call failed:", err));
         callBusyRef.current = false;
