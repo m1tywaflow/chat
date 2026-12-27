@@ -263,6 +263,67 @@ rulesTest("personal chat members can read and react, while edits stay with the a
   await updateDoc(call, { status: "ended", updatedAt: serverTimestamp() });
 });
 
+rulesTest("blocking stops direct delivery and calls while both users keep chat history", async () => {
+  const chatId = `block-chat-${runId}`;
+  const chat = (db) => doc(db, "chats", chatId);
+  const history = (db) => doc(chat(db), "messages", "history");
+  const block = (db, from, to) => doc(db, "users", from, "blockedUsers", to);
+  const send = (db, uid, id) => setDoc(doc(chat(db), "messages", id), {
+    senderId: uid, text: "New message", createdAt: serverTimestamp(),
+  });
+  const call = (db, from, to, suffix) => {
+    const ref = doc(db, "calls", `block-call-${runId}-${suffix}`);
+    return setDoc(ref, {
+      id: ref.id, callerId: from, calleeId: to, chatId, roomName: "test-room",
+      type: "audio", status: "ringing", createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  };
+  await setDoc(chat(owner), { id: chatId, participantIds: [ownerId, memberId], unreadCount: { [memberId]: 1 } });
+  await setDoc(history(member), { senderId: memberId, text: "History", createdAt: serverTimestamp() });
+  await call(member, memberId, ownerId, "pending");
+  await setDoc(block(owner, ownerId, memberId), { blockedAt: serverTimestamp() });
+
+  assert.equal((await getDocFromServer(block(owner, ownerId, memberId))).exists(), true);
+  await denied(getDocFromServer(block(member, ownerId, memberId)));
+  await denied(getDocsFromServer(collection(outsider, "users", ownerId, "blockedUsers")));
+  await denied(deleteDoc(block(member, ownerId, memberId)));
+  await denied(setDoc(block(member, ownerId, outsiderId), { blockedAt: serverTimestamp() }));
+  await denied(setDoc(block(owner, ownerId, ownerId), { blockedAt: serverTimestamp() }));
+
+  for (const [db, uid, peer] of [[owner, ownerId, memberId], [member, memberId, ownerId]]) {
+    assert.equal((await getDocFromServer(history(db))).get("text"), "History");
+    await denied(send(db, uid, "blocked"));
+    await denied(updateDoc(chat(db), { lastMessage: "Blocked preview" }));
+    await denied(updateDoc(chat(db), { [`typing.${uid}`]: true }));
+    await denied(updateDoc(chat(db), { [`unreadCount.${peer}`]: increment(1) }));
+    await denied(call(db, uid, peer, uid));
+  }
+  await denied(setDoc(doc(member, "chats", `second-${chatId}`), {
+    id: `second-${chatId}`, participantIds: [ownerId, memberId],
+  }));
+  await denied(updateDoc(history(member), { text: "Blocked edit", edited: true }));
+  await updateDoc(history(owner), { readBy: arrayUnion(ownerId) });
+  await updateDoc(chat(member), { [`unreadCount.${memberId}`]: 0 });
+
+  const incoming = doc(owner, "calls", `block-call-${runId}-pending`);
+  await denied(updateDoc(incoming, { status: "accepted", updatedAt: serverTimestamp() }));
+  await updateDoc(incoming, { status: "declined", updatedAt: serverTimestamp() });
+
+  await setDoc(block(member, memberId, ownerId), { blockedAt: serverTimestamp() });
+  await deleteDoc(block(owner, ownerId, memberId));
+  await denied(send(member, memberId, "still-blocked"));
+  await deleteDoc(block(member, memberId, ownerId));
+  await send(member, memberId, "unblocked");
+  await call(member, memberId, ownerId, "unblocked");
+  assert.equal((await getDocsFromServer(collection(chat(owner), "messages"))).size, 2);
+
+  const savedId = `${ownerId}_${ownerId}`;
+  await setDoc(doc(owner, "chats", savedId), { id: savedId, participantIds: [ownerId] });
+  await setDoc(doc(owner, "chats", savedId, "messages", "saved"), {
+    senderId: ownerId, text: "Saved message", createdAt: serverTimestamp(),
+  });
+});
+
 rulesTest("group membership and mention counters follow separate permissions", async () => {
   const groupId = `group-${runId}`;
   const ownerGroup = doc(owner, "groups", groupId);

@@ -18,6 +18,18 @@ service cloud.firestore {
       return /databases/$(database)/documents/channels/$(channelId);
     }
 
+    function canContact(first, second) {
+      return first == second || (
+        !exists(/databases/$(database)/documents/users/$(first)/blockedUsers/$(second))
+        && !exists(/databases/$(database)/documents/users/$(second)/blockedUsers/$(first))
+      );
+    }
+
+    function canSendInChat(participants) {
+      return participants.size() == 1
+        || (participants.size() == 2 && canContact(participants[0], participants[1]));
+    }
+
     function isChatParticipant(chatId) {
       return signedIn()
         && exists(chatPath(chatId))
@@ -299,6 +311,17 @@ service cloud.firestore {
         && request.resource.data.get('unreadMentionCounts', {}).keys().hasOnly(after);
     }
 
+    function validBlockedChatUpdate() {
+      let changed = fieldsChanged();
+      let data = request.resource.data;
+      return changed.hasOnly(['deleted', 'unreadCount', 'unreadMentionCounts', 'typing', 'wallpaper'])
+        && (!changed.hasAny(['unreadCount']) || (ownMapEntryChanged('unreadCount')
+          && data.get('unreadCount', {}).get(request.auth.uid, 0) == 0))
+        && (!changed.hasAny(['unreadMentionCounts']) || (ownMapEntryChanged('unreadMentionCounts')
+          && data.get('unreadMentionCounts', {}).get(request.auth.uid, 0) == 0))
+        && (!changed.hasAny(['typing']) || data.get('typing', {}).get(request.auth.uid, false) == false);
+    }
+
     function validGroupMemberState() {
       let data = request.resource.data;
       return data.members is list && data.admins is list
@@ -460,7 +483,8 @@ service cloud.firestore {
         && data.roomName is string
         && data.createdAt == request.time && data.updatedAt == request.time
         && participants.size() == 2
-        && participants.hasAll([data.callerId, data.calleeId]);
+        && participants.hasAll([data.callerId, data.calleeId])
+        && canContact(data.callerId, data.calleeId);
     }
 
     function validCallTransition() {
@@ -470,7 +494,8 @@ service cloud.firestore {
         && (
           (previous == 'ringing'
             && request.auth.uid == resource.data.calleeId
-            && next in ['accepted', 'declined'])
+            && (next == 'declined' || (next == 'accepted'
+              && canContact(resource.data.callerId, resource.data.calleeId))))
           || (previous in ['ringing', 'accepted', 'ended'] && next == 'ended')
         );
     }
@@ -700,6 +725,13 @@ service cloud.firestore {
       match /settings/pins {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+
+      match /blockedUsers/{blockedId} {
+        allow get, list, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == userId && blockedId != userId
+          && request.resource.data.keys().hasOnly(['blockedAt'])
+          && request.resource.data.blockedAt == request.time;
+      }
     }
 
     match /chats/{chatId} {
@@ -711,19 +743,24 @@ service cloud.firestore {
         && request.resource.data.participantIds is list
         && request.resource.data.participantIds.size() in [1, 2]
         && request.resource.data.participantIds.size() == request.resource.data.participantIds.toSet().size()
-        && request.auth.uid in request.resource.data.participantIds;
+        && request.auth.uid in request.resource.data.participantIds
+        && canSendInChat(request.resource.data.participantIds);
 
-      allow update: if isChatParticipant(chatId) && validChatUpdate(chatId);
+      allow update: if isChatParticipant(chatId) && validChatUpdate(chatId)
+        && (canSendInChat(resource.data.participantIds) || validBlockedChatUpdate());
 
       match /messages/{messageId} {
         allow get, list: if isChatParticipant(chatId);
 
         allow create: if isChatParticipant(chatId)
+          && canSendInChat(get(chatPath(chatId)).data.participantIds)
           && validChatMessage(request.resource.data);
 
         allow update: if isChatParticipant(chatId)
           && resource.data.get('moderated', false) == false
-          && validMessageUpdate(false);
+          && validMessageUpdate(false)
+          && (fieldsChanged().hasOnly(['readBy', 'lastReadBy'])
+            || canSendInChat(get(chatPath(chatId)).data.participantIds));
       }
     }
 

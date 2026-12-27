@@ -1879,6 +1879,7 @@ import {
 } from "@/lib/firestore/chats";
 import { forwardMessageToChannel } from "@/lib/firestore/channels";
 import { forwardMessageToGroup } from "@/lib/firestore/groups";
+import { setUserBlock, subscribeToUserBlock } from "@/lib/firestore/userBlocks";
 import { CUSTOM_EMOJIS } from "@/lib/customEmoji";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
@@ -1903,6 +1904,7 @@ import {
   Bookmark,
   Search,
   CheckSquare,
+  Ban,
 } from "lucide-react";
 import { GIFTS, RARITY_COLORS } from "@/lib/gifts";
 import { useWindowVisibilityStore } from "@/store/window-visibility-store";
@@ -1990,6 +1992,7 @@ type ConfirmState =
   | { kind: "message"; id: string }
   | { kind: "bulk"; ids: string[] }
   | { kind: "chat" }
+  | { kind: "block"; peerId: string }
   | null;
 
 type Row =
@@ -2055,6 +2058,11 @@ function getConfirmCopy(confirm: NonNullable<ConfirmState>) {
         title: "Delete chat?",
         description:
           "This will permanently delete the entire conversation. This action cannot be undone.",
+      };
+    case "block":
+      return {
+        title: "Block this user?",
+        description: "You won’t be able to send messages or call each other while the block is active. Your chat history stays available.",
       };
   }
 }
@@ -2357,6 +2365,8 @@ interface ChatHeaderProps {
   onPickWallpaper: () => void;
   onRemoveWallpaper: () => void;
   onDeleteChat: () => void;
+  contactBlocked: boolean;
+  onToggleBlock?: () => void;
 }
 
 const ChatHeader = memo(function ChatHeader({
@@ -2372,6 +2382,8 @@ const ChatHeader = memo(function ChatHeader({
   onPickWallpaper,
   onRemoveWallpaper,
   onDeleteChat,
+  contactBlocked,
+  onToggleBlock,
 }: ChatHeaderProps) {
   const isLightTheme = useThemeStore((state) => state.mode === "light");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2472,7 +2484,7 @@ const ChatHeader = memo(function ChatHeader({
 
             {otherUser && (
               <span className="text-[11px] leading-tight">
-                {isTyping ? (
+                {isTyping && !contactBlocked ? (
                   <span className="flex items-center gap-1 text-[#a893ff]">
                     typing
                     <span className="typing-dots">
@@ -2506,7 +2518,7 @@ const ChatHeader = memo(function ChatHeader({
         >
           <Search size={16} />
         </button>
-        {!isSaved && (
+        {!isSaved && !contactBlocked && (
           <>
             <button
               onClick={() => onCall("audio")}
@@ -2570,6 +2582,12 @@ const ChatHeader = memo(function ChatHeader({
               {!isSaved && (
                 <>
                   <div className="ctx-divider" />
+                  {onToggleBlock && (
+                    <button type="button" className="ctx-item text-zinc-300" onClick={closeAnd(onToggleBlock)}>
+                      <Ban size={14} className="text-zinc-500" aria-hidden="true" />
+                      {contactBlocked ? "Unblock user" : "Block user"}
+                    </button>
+                  )}
                   <button
                     className="ctx-item text-red-400"
                     onClick={closeAnd(onDeleteChat)}
@@ -2633,6 +2651,47 @@ export default function ChatWindow() {
     return uid1 === myUid ? uid2 : uid1;
   }, [chatId, myUid]);
 
+  const blockScope = myUid && otherUid ? `${myUid}/${otherUid}` : null;
+  const [blockStatus, setBlockStatus] = useState<{ scope: string; blocked: boolean } | null>(null);
+  const pendingBlockScopes = useRef(new Set<string>());
+  const [blockPending, setBlockPending] = useState<string | null>(null);
+  const [contactError, setContactError] = useState<{ chatId: string; message: string } | null>(null);
+  const blockKnown = blockScope !== null && blockStatus?.scope === blockScope;
+  const contactBlocked = blockKnown && blockStatus.blocked;
+
+  useEffect(() => {
+    if (!myUid || !otherUid || !blockScope) return;
+    return subscribeToUserBlock(myUid, otherUid,
+      (blocked) => {
+        if (!pendingBlockScopes.current.has(blockScope)) setBlockStatus({ scope: blockScope, blocked });
+      },
+      () => setBlockStatus((current) => current?.scope === blockScope ? null : current),
+    );
+  }, [myUid, otherUid, blockScope]);
+
+  const changeBlock = useCallback(async (peer: string, blocked: boolean) => {
+    if (!myUid || peer !== otherUid || !blockScope || !chatId ||
+        auth.currentUser?.uid !== myUid || pendingBlockScopes.current.has(blockScope)) return;
+    pendingBlockScopes.current.add(blockScope);
+    setBlockPending(blockScope);
+    setContactError(null);
+    try {
+      await setUserBlock(myUid, peer, blocked);
+      setBlockStatus((current) => current?.scope === blockScope ? { scope: blockScope, blocked } : current);
+    } catch {
+      setContactError({ chatId, message: "Couldn’t update the block. Try again." });
+    } finally {
+      pendingBlockScopes.current.delete(blockScope);
+      setBlockPending((current) => current === blockScope ? null : current);
+    }
+  }, [myUid, otherUid, blockScope, chatId]);
+
+  function toggleBlock() {
+    if (!otherUid || !blockKnown || blockPending === blockScope) return;
+    if (contactBlocked) void changeBlock(otherUid, false);
+    else setConfirm({ kind: "block", peerId: otherUid });
+  }
+
   const otherUser = useUser(otherUid);
   const mentionUsername = otherUser?.username;
   const mentionAvatar = otherUser?.avatar;
@@ -2668,7 +2727,7 @@ export default function ChatWindow() {
   const scrollLocked = Boolean(msgMenu) || Boolean(pickerOpenId);
   const isSaved = !!chatId && !!myUid && chatId === getSavedChatId(myUid);
 
-  const callCtxRef = useRef({ isSaved, myUid, chatId, otherUser, myProfile });
+  const callCtxRef = useRef({ isSaved, myUid, chatId, otherUser, myProfile, contactBlocked });
 
   useLayoutEffect(() => {
     activeChatIdRef.current = chatId;
@@ -2683,7 +2742,7 @@ export default function ChatWindow() {
   }, [scrollLocked]);
 
   useLayoutEffect(() => {
-    callCtxRef.current = { isSaved, myUid, chatId, otherUser, myProfile };
+    callCtxRef.current = { isSaved, myUid, chatId, otherUser, myProfile, contactBlocked };
   });
 
   useEffect(() => {
@@ -3063,11 +3122,11 @@ export default function ChatWindow() {
   }, []);
 
   const handleRetry = useCallback((id: string) => {
-    void sendPending(id, true);
-  }, [sendPending]);
+    if (!contactBlocked) void sendPending(id, true);
+  }, [contactBlocked, sendPending]);
 
   const handleSend = useCallback(({ text, file, previewUrl, isVideo }: SendPayload) => {
-    if (!chatId || !myUid || auth.currentUser?.uid !== myUid) {
+    if (contactBlocked || !chatId || !myUid || auth.currentUser?.uid !== myUid) {
       if (isBlobUrl(previewUrl)) URL.revokeObjectURL(previewUrl);
       return;
     }
@@ -3094,11 +3153,11 @@ export default function ChatWindow() {
     isNearBottom.current = true;
     scrollIntentRef.current = "force";
     void saved.then(() => sendPending(id, false));
-  }, [chatId, myUid, replyMessage, sendPending]);
+  }, [chatId, contactBlocked, myUid, replyMessage, sendPending]);
 
   const handleVoiceSend = useCallback(
     async (r: { audioUrl: string; duration: number; waveform: number[]; chatId?: string }) => {
-      if (!chatId || !myUid || r.chatId !== chatId || auth.currentUser?.uid !== myUid) return;
+      if (contactBlocked || !chatId || !myUid || r.chatId !== chatId || auth.currentUser?.uid !== myUid) return;
       const currentReply = replyMessage;
       setReplyMessage(null);
       isNearBottom.current = true;
@@ -3116,7 +3175,7 @@ export default function ChatWindow() {
         console.error("Voice send failed:", err);
       }
     },
-    [chatId, myUid, replyMessage]
+    [chatId, contactBlocked, myUid, replyMessage]
   );
 
   const handleReply = useCallback((m: any) => {
@@ -3384,10 +3443,11 @@ export default function ChatWindow() {
 
   const handleStartCall = useCallback(
     async (type: "audio" | "video") => {
-      const { isSaved, myUid, chatId, otherUser, myProfile } = callCtxRef.current;
-      if (isSaved) return;
+      const { isSaved, myUid, chatId, otherUser, myProfile, contactBlocked } = callCtxRef.current;
+      if (isSaved || contactBlocked) return;
       if (!myUid || !chatId || !otherUser?.id || callBusyRef.current || useCallStore.getState().activeCall) return;
       callBusyRef.current = true;
+      setContactError(null);
       let pendingCallId: string | undefined;
       try {
         let myName = myProfile?.username || "User";
@@ -3423,6 +3483,7 @@ export default function ChatWindow() {
         pendingCallId = undefined;
       } catch (err) {
         console.error("Start call failed:", err);
+        setContactError({ chatId, message: "Couldn’t start a call in this chat." });
       } finally {
         if (pendingCallId) void endCall(pendingCallId).catch((err) => console.error("End unstarted call failed:", err));
         callBusyRef.current = false;
@@ -3581,6 +3642,7 @@ export default function ChatWindow() {
     if (!current) return;
     if (current.kind === "message") await runDeleteMessage(current.id);
     else if (current.kind === "bulk") await runBulkDelete(current.ids);
+    else if (current.kind === "block") await changeBlock(current.peerId, true);
     else await runDeleteChat();
   };
 
@@ -3692,11 +3754,12 @@ export default function ChatWindow() {
 
       {confirmCopy && (
         <ConfirmDialog
-          icon={<Trash2 size={18} className="text-red-400" />}
+          icon={confirm?.kind === "block" ? <Ban size={18} className="text-red-400" /> : <Trash2 size={18} className="text-red-400" />}
           title={confirmCopy.title}
           description={confirmCopy.description}
           onCancel={() => setConfirm(null)}
           onConfirm={handleConfirm}
+          confirmLabel={confirm?.kind === "block" ? "Block" : "Delete"}
         />
       )}
 
@@ -3798,6 +3861,8 @@ export default function ChatWindow() {
               onPickWallpaper={pickWallpaper}
               onRemoveWallpaper={removeWallpaper}
               onDeleteChat={requestDeleteChat}
+              contactBlocked={contactBlocked}
+              onToggleBlock={blockKnown && blockPending !== blockScope ? toggleBlock : undefined}
             />
           )}
 
@@ -3921,7 +3986,17 @@ export default function ChatWindow() {
           )}
         </div>
 
-        <Composer
+        {contactError?.chatId === chatId && (
+          <p role="alert" className="shrink-0 px-4 py-2 text-sm text-rose-300">{contactError.message}</p>
+        )}
+        {contactBlocked ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 py-3 text-sm text-zinc-300">
+            <p>You blocked this user. Messages and calls are paused.</p>
+            <button type="button" disabled={blockPending === blockScope} onClick={toggleBlock} className="rounded-lg px-3 py-1.5 font-medium text-violet-300 hover:bg-white/10 disabled:opacity-50">
+              Unblock
+            </button>
+          </div>
+        ) : <Composer
           key={chatId}
           ref={composerRef}
           chatId={chatId}
@@ -3931,7 +4006,7 @@ export default function ChatWindow() {
           onCancelReply={cancelReply}
           onSend={handleSend}
           onSendVoice={handleVoiceSend}
-        />
+        />}
 
         <input
           type="file"

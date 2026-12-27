@@ -1,6 +1,7 @@
 import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
+import { isContactBlocked } from "@/lib/userBlocksServer";
 
 export async function POST(req: Request) {
   try {
@@ -34,6 +35,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Room mismatch" }, { status: 400 });
     }
     if (call.callerId !== uid && call.calleeId !== uid) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (await isContactBlocked(call.callerId, call.calleeId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

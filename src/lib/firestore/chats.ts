@@ -14,6 +14,7 @@ import {
   arrayUnion,
   arrayRemove,
   getDoc,
+  getDocFromServer,
   limit,
   startAfter,
   runTransaction,
@@ -92,9 +93,17 @@ export async function createOrGetChat(myUid: string, otherUid: string) {
   }
 
   const chatId = [myUid, otherUid].sort().join("_");
+  const chatRef = doc(db, "chats", chatId);
+
+  try {
+    if ((await getDocFromServer(chatRef)).exists()) return chatId;
+  } catch (error) {
+    // Rules also deny reading a chat that has not been created yet.
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "permission-denied") throw error;
+  }
 
   await setDoc(
-    doc(db, "chats", chatId),
+    chatRef,
     {
       id: chatId,
       participantIds: [myUid, otherUid],

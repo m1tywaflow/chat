@@ -37,7 +37,7 @@ export default function PrivacyPage() {
       </section>
       <section>
         <h2>Your choices and requests</h2>
-        <p>You can edit your profile in Settings, mute your microphone, turn off your camera, and stop screen sharing from the call controls. In the web app, you can also manage site permissions and clear Nexo’s site data in your browser.</p>
+        <p>You can edit your profile in Settings, mute your microphone, turn off your camera, and stop screen sharing from the call controls. To control who can message or call you, block or unblock an account from the direct chat menu. Nexo stores those choices in a private block list. In the web app, you can also manage site permissions and clear Nexo’s site data in your browser.</p>
         <p>For privacy questions or to request access to, correction of, or deletion of your information, email <LegalContact />. Include your Nexo username and a brief description of the request. Never send your password.</p>
       </section>
     </LegalDocument>

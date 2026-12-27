@@ -1,5 +1,6 @@
 import { v2 as cloudinary } from "cloudinary";
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
+import { isContactBlocked } from "@/lib/userBlocksServer";
 import type { ChatMediaKind, MediaAudience } from "./chatMediaReference";
 
 export const MEDIA_COOKIE = "nexo_media_session";
@@ -35,7 +36,10 @@ export async function canAccessMedia(uid: string | undefined, target: MediaAudie
   if (!data) return Boolean(write && uid && target.kind === "chat" && target.id === `${uid}_${uid}`);
   if (target.kind === "channel") return !write || data.ownerId === uid;
   if (target.kind === "group") return !data.deleting && Array.isArray(data.members) && data.members.includes(uid);
-  return Array.isArray(data.participantIds) && data.participantIds.includes(uid);
+  const participants: string[] | undefined = data.participantIds;
+  if (!uid || !Array.isArray(participants) || !participants.includes(uid)) return false;
+  const peer = participants.find((id) => id !== uid);
+  return !write || !peer || !(await isContactBlocked(uid, peer));
 }
 
 export function mediaCloud() {
