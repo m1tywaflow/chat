@@ -14,7 +14,11 @@ export function ReportButton({ className, onClick }: { className: string; onClic
   );
 }
 
-export default function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
+export default function ReportDialog({ target, onClose, onBlockUser }: {
+  target: ReportTarget;
+  onClose: () => void;
+  onBlockUser?: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const description = useId();
@@ -66,7 +70,14 @@ export default function ReportDialog({ target, onClose }: { target: ReportTarget
       {status === "sent" ? (
         <div className="mt-3 space-y-4">
           <p id={description} role="status" className="text-sm text-zinc-300">Report sent for moderator review.</p>
-          <button type="button" onClick={onClose} className="rounded-lg bg-violet-700 px-4 py-2 text-sm font-medium hover:bg-violet-600">Done</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            {target.kind === "chat" && onBlockUser && (
+              <button type="button" onClick={onBlockUser} className="rounded-lg px-4 py-2 text-sm font-medium hover:bg-white/5">
+                Block user
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="rounded-lg bg-violet-700 px-4 py-2 text-sm font-medium hover:bg-violet-600">Done</button>
+          </div>
         </div>
       ) : (
         <form onSubmit={send} className="mt-3 space-y-4">

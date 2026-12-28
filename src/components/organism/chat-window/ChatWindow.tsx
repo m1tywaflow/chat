@@ -3743,7 +3743,14 @@ export default function ChatWindow() {
       )}
 
       {reportTarget?.conversationId === chatId && (
-        <ReportDialog target={reportTarget} onClose={() => setReportTarget(null)} />
+        <ReportDialog
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onBlockUser={otherUid && blockKnown && !contactBlocked && blockPending !== blockScope ? () => {
+            setReportTarget(null);
+            setConfirm({ kind: "block", peerId: otherUid });
+          } : undefined}
+        />
       )}
       {lightboxUrl && <Lightbox url={lightboxUrl} onClose={closeLightbox} />}
 
