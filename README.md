@@ -183,3 +183,4 @@ Before submitting, run the [Windows App Certification Kit](https://learn.microso
 ## License
 
 Released under the MIT License.
+2026
